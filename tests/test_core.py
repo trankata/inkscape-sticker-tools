@@ -159,6 +159,42 @@ class IslandTests(unittest.TestCase):
         self.assertEqual(len(core.label_islands(mask)), 1)
 
 
+class PackTests(unittest.TestCase):
+    def test_exact_horizontal_gaps_between_different_sizes(self):
+        pages = core.pack_layout([(40.0, 30.0), (25.0, 30.0), (35.0, 30.0)],
+                                 200.0, 200.0, gap_x=1.0, gap_y=1.0)
+        self.assertEqual(len(pages), 1)
+        page = pages[0]
+        self.assertAlmostEqual(page[1][0] - (page[0][0] + page[0][2]), 1.0)
+        self.assertAlmostEqual(page[2][0] - (page[1][0] + page[1][2]), 1.0)
+
+    def test_exact_vertical_gap_between_rows(self):
+        pages = core.pack_layout([(80.0, 30.0)] * 2, 90.0, 200.0,
+                                 gap_x=1.0, gap_y=2.0)
+        page = pages[0]
+        self.assertEqual(len(page), 2)
+        self.assertAlmostEqual(page[1][1] - (page[0][1] + page[0][3]), 2.0)
+
+    def test_wraps_rows_and_spills_to_next_page(self):
+        # only one sticker fits per row here: 100 + 2 + 100 > 200
+        pages = core.pack_layout([(100.0, 90.0)] * 3, 200.0, 200.0,
+                                 gap_x=2.0, gap_y=2.0)
+        self.assertEqual(len(pages), 2)
+        self.assertEqual([len(page) for page in pages], [2, 1])
+
+    def test_overflowing_width_wraps_instead_of_overlapping(self):
+        pages = core.pack_layout([(60.0, 20.0), (80.0, 20.0)], 100.0, 200.0,
+                                 gap_x=1.0, gap_y=1.0)
+        page = pages[0]
+        self.assertEqual(len(page), 2)
+        self.assertAlmostEqual(page[1][0], page[0][0])          # new row
+        self.assertAlmostEqual(page[1][1] - (page[0][1] + page[0][3]), 1.0)
+
+    def test_too_large_sticker_raises(self):
+        with self.assertRaises(ValueError):
+            core.pack_layout([(300.0, 10.0)], 200.0, 200.0)
+
+
 class CapacityTests(unittest.TestCase):
     def test_capacity_counts_columns_and_rows(self):
         cols, rows, total = core.grid_capacity(40.0, 40.0, 190.0, 277.0, 4.0, 4.0)

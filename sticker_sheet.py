@@ -104,9 +104,11 @@ class StickerSheet(inkex.EffectExtension):
         kinds = len(units)
         copies = max(1, int(self.options.copies))
         total = kinds * copies
-        cell_w = max(box[2] - box[0] for _, box in units)
-        cell_h = max(box[3] - box[1] for _, box in units)
-        if cell_w <= 0 or cell_h <= 0:
+        sizes = []
+        for cell in range(total):
+            _, box = units[cell % kinds]
+            sizes.append((box[2] - box[0], box[3] - box[1]))
+        if any(width <= 0 or height <= 0 for width, height in sizes):
             raise inkex.AbortExtension("The selection has no visible size")
 
         page_x, page_y, page_w, page_h = sx.get_page_rect(self.svg)
@@ -121,29 +123,22 @@ class StickerSheet(inkex.EffectExtension):
 
         columns = int(self.options.columns)
         wanted = columns if columns > 0 else (kinds if kinds > 1 else 0)
-        cols, rows, per_page = core.grid_capacity(
-            cell_w, cell_h, area_w, area_h, gap_x, gap_y, wanted)
-        if per_page <= 0 and wanted:
-            cols, rows, per_page = core.grid_capacity(
-                cell_w, cell_h, area_w, area_h, gap_x, gap_y, 0)
-        if per_page <= 0:
-            raise inkex.AbortExtension(
-                "The sticker does not fit on the page area. Reduce the page "
-                "margin or use a larger page."
-            )
 
-        pages = int(math.ceil(total / per_page))
-        # A single sheet is centred by the rows it really uses; when the
-        # copies continue on further pages, every page uses the full grid so
-        # the stickers line up from page to page.
+        def pack(limit):
+            return core.pack_layout(sizes, area_w, area_h,
+                                    gap_x=gap_x, gap_y=gap_y, columns=limit)
+
         try:
-            positions, _, _ = core.grid_layout(
-                total if pages == 1 else per_page,
-                cell_w, cell_h, area_w, area_h,
-                gap_x=gap_x, gap_y=gap_y, columns=cols)
+            try:
+                layout = pack(wanted)
+            except ValueError:
+                if not wanted:
+                    raise
+                layout = pack(0)
         except ValueError as exc:
             raise inkex.AbortExtension(str(exc))
-        positions = positions[:per_page] if pages > 1 else positions
+
+        pages = len(layout)
         start_page = max(1, int(self.options.page))
         first_index = start_page - 1
         last_index = first_index + pages - 1
@@ -158,23 +153,23 @@ class StickerSheet(inkex.EffectExtension):
                     f"{page_x:g}", f"{page_y + index * page_h:g}",
                     f"{page_w:g}", f"{page_h:g}")
 
-        # Absolute top-left corner of every cell, page by page.
+        # Absolute top-left corner of every sticker, page by page.
         cell_origins = []
-        for cell in range(total):
-            page_offset, slot = divmod(cell, per_page)
-            px, py = positions[slot]
-            cell_origins.append((
-                area_x + px,
-                area_y + py + (first_index + page_offset) * page_h,
-            ))
+        for page_offset, group in enumerate(layout):
+            for px, py, _w, _h in group:
+                cell_origins.append((
+                    area_x + px,
+                    area_y + py + (first_index + page_offset) * page_h,
+                ))
+        assert len(cell_origins) == total
 
         for kind, (elements, box) in enumerate(units):
             left, top, right, bottom = box
             cells = list(range(kind, total, kinds))
             first = cells[0]
             first_x, first_y = cell_origins[first]
-            dx = first_x + (cell_w - (right - left)) / 2.0 - left
-            dy = first_y + (cell_h - (bottom - top)) / 2.0 - top
+            dx = first_x - left
+            dy = first_y - top
             for element in elements:
                 sx.translate(element, dx, dy)
             for cell in cells[1:]:

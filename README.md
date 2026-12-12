@@ -89,7 +89,7 @@ beneath the artwork and never reaches the cutter.
 |---|---|
 | Copies of each sticker | How many copies every selected sticker gets. |
 | Columns | `0` puts one row of kinds when they fit side by side, otherwise fits as many columns as possible. |
-| Spacing X/Y (mm) | Gap between neighbouring stickers. |
+| Spacing X/Y (mm) | Exact gap between neighbouring stickers, measured on the outline that includes the printed background, so bleeds never touch. It does not depend on the sticker sizes. |
 | Page margin (mm) | Border kept free on every side of the page. |
 | Put the sheet on page | 1 = first page. More pages are added when the copies do not fit. |
 

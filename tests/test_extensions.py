@@ -425,6 +425,40 @@ class ExtensionCase(unittest.TestCase):
         self.assertEqual(len(out.xpath(".//svg:image")), 50)
         self.assertTrue((self.tmp / "doc_sheet3.svg").exists())
 
+    def test_sheet_keeps_exact_gaps_for_different_sizes(self):
+        square = Image.new("L", (200, 200), 0)
+        ImageDraw.Draw(square).rectangle([20, 20, 179, 179], fill=255)
+        rgba = Image.new("RGBA", (200, 200), (30, 120, 220, 0))
+        rgba.putalpha(square)
+        rgba.save(self.tmp / "square.png")
+        svg = svg_document(
+            '<g inkscape:groupmode="layer" inkscape:label="Art">'
+            '<image id="img1" x="20" y="30" width="40" height="40" '
+            'xlink:href="blob.png"/>'
+            '<image id="img2" x="120" y="30" width="25" height="25" '
+            'xlink:href="square.png"/></g>'
+            '<g inkscape:groupmode="layer" inkscape:label="Cut">'
+            '<path id="cut1" d="M 20,30 L 60,30 L 60,70 L 20,70 Z" '
+            'style="fill:none;stroke:#ff0000"/>'
+            '<path id="cut2" d="M 120,30 L 145,30 L 145,55 L 120,55 Z" '
+            'style="fill:none;stroke:#ff0000"/></g>'
+        )
+        out = self.load(
+            self.run_extension(
+                "sticker_sheet.py",
+                ["--id=img1", "--id=img2", "--id=cut1", "--id=cut2",
+                 "--copies=2", "--columns=4",
+                 "--gap_x=1", "--gap_y=1", "--margin=10"],
+                svg,
+            )
+        )
+        boxes = sorted((self.bbox(el) for el in out.xpath(".//svg:image")),
+                       key=lambda box: (round(box[1], 3), round(box[0], 3)))
+        row = [box for box in boxes if abs(box[1] - boxes[0][1]) < 0.01]
+        self.assertEqual(len(row), 4)
+        for left, right in zip(row, row[1:]):
+            self.assertAlmostEqual(right[0] - left[2], 1.0, delta=1e-6)
+
     def test_sheet_ignores_mark_layer_when_repeating(self):
         body = self.sheet_document().replace("</svg>", "")
         body += (

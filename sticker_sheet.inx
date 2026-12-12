@@ -15,9 +15,9 @@ and one cut-ready SVG per page is written next to the document.</param>
   <param name="columns" type="int" min="0" max="50"
          gui-text="Columns (0 = auto)">0</param>
   <param name="gap_x" type="float" min="0" max="50" precision="1"
-         gui-text="Horizontal spacing (mm)">3</param>
+         gui-text="Horizontal gap (mm)">3</param>
   <param name="gap_y" type="float" min="0" max="50" precision="1"
-         gui-text="Vertical spacing (mm)">3</param>
+         gui-text="Vertical gap (mm)">3</param>
   <param name="margin" type="float" min="0" max="50" precision="1"
          gui-text="Page margin (mm)">8</param>
   <param name="page" type="int" min="1" max="50"
