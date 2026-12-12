@@ -48,7 +48,7 @@ def sheet_sources(svg):
         candidates = list(element) if isinstance(element, Layer) else [element]
         for candidate in candidates:
             if mark is not None and _inside_mark_layer(candidate, mark):
-                skipped.append(candidate)
+                skipped.append((candidate, "inside the Mark layer"))
             else:
                 sources.append(candidate)
     return sources, skipped
@@ -84,12 +84,17 @@ def document_sources(svg):
     """
     mark = sx.find_layer(svg, "Mark")
     sources = []
+    skipped = []
     for element in svg.iterdescendants():
         if isinstance(element, (Layer, Group)):
             continue
         if isinstance(element, TextElement):
-            if not sx.is_definition(element):
-                sources.append(element)
+            if sx.is_definition(element):
+                continue
+            if mark is not None and _inside_mark_layer(element, mark):
+                skipped.append((element, "inside the Mark layer"))
+                continue
+            sources.append(element)
             continue
         if not isinstance(element, (ShapeElement, Image, Use)):
             continue
@@ -98,9 +103,10 @@ def document_sources(svg):
         if sx.is_definition(element):
             continue
         if mark is not None and _inside_mark_layer(element, mark):
+            skipped.append((element, "inside the Mark layer"))
             continue
         sources.append(element)
-    return sources
+    return sources, skipped
 
 
 def sticker_units(sources, document_path):
@@ -186,6 +192,29 @@ def balanced_layout(pages, sizes, area_w, area_h, gap_x, gap_y, wanted, rotate):
     return None
 
 
+def _describe(element):
+    """Human readable element: tag, id, layer and position."""
+    layer = element.getparent()
+    label = "?"
+    while layer is not None:
+        if isinstance(layer, Layer):
+            label = (layer.label or "").strip() or "(unnamed)"
+            break
+        layer = layer.getparent()
+    box = None
+    try:
+        word = element.bounding_box()
+        box = word
+    except Exception:
+        box = None
+    position = ""
+    if box is not None:
+        position = (f" at {box.left:.1f},{box.top:.1f}"
+                    f" ({box.right - box.left:.1f}x{box.bottom - box.top:.1f} mm)")
+    return (f"{element.tag_name} id={(element.get('id') or '?')!r}"
+            f" in layer {label!r}{position}")
+
+
 class StickerSheet(inkex.EffectExtension):
     def add_arguments(self, pars):
         pars.add_argument("--copies", type=int, default=20)
@@ -201,8 +230,7 @@ class StickerSheet(inkex.EffectExtension):
 
     def effect(self):
         if self.options.all_objects:
-            sources = document_sources(self.svg)
-            in_mark = []
+            sources, in_mark = document_sources(self.svg)
             if not sources:
                 raise inkex.AbortExtension(
                     "No artwork found in the document"
@@ -219,7 +247,7 @@ class StickerSheet(inkex.EffectExtension):
 
         document_path = sx.document_path(self)
         units, unmeasured = sticker_units(sources, document_path)
-        self._report_skipped(in_mark, unmeasured)
+        self._report_skipped(in_mark, unmeasured, document_path)
         if not units:
             raise inkex.AbortExtension("The selection has no visible size")
 
@@ -326,22 +354,39 @@ class StickerSheet(inkex.EffectExtension):
 
         self._write_sheet_files(document_path, total)
 
-    def _report_skipped(self, in_mark, unmeasured):
+    def _report_skipped(self, in_mark, unmeasured, document_path):
+        if not in_mark and not unmeasured:
+            return
         parts = []
         if in_mark:
             parts.append(f"{len(in_mark)} in the Mark layer")
         if unmeasured:
-            names = ", ".join(sorted({
-                f"{element.tag_name} {element.get('id') or '?'}"
-                for element in unmeasured
-            })[:4])
-            parts.append(f"{len(unmeasured)} with no measurable size ({names})")
-        if parts:
-            inkex.errormsg(
-                "Left in place, not placed on a page: " + "; ".join(parts)
-                + ". Move them out of the Mark layer, delete them, or give "
-                "them a real size, then run again."
-            )
+            parts.append(f"{len(unmeasured)} with no measurable size")
+        names = ", ".join(sorted({
+            f"{element.tag_name} {element.get('id') or '?'}"
+            for element, _reason in in_mark
+        } | {
+            f"{element.tag_name} {element.get('id') or '?'}"
+            for element in unmeasured
+        })[:5])
+        inkex.errormsg(
+            "Left in place, not placed on a page: " + "; ".join(parts)
+            + (f" ({names})" if names else "")
+            + ". See the sticker_sheet_skipped.txt file next to the document."
+        )
+        if not document_path:
+            return
+        lines = ["Skipped objects (not placed on a page)", ""]
+        for element, reason in in_mark:
+            lines.append(f"- {_describe(element)}: {reason}")
+        for element in unmeasured:
+            lines.append(f"- {_describe(element)}: no measurable size")
+        try:
+            target = Path(document_path).with_name(
+                Path(document_path).stem + "_sticker_sheet_skipped.txt")
+            target.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        except OSError:
+            pass
 
     def _page_rect(self, index):
         try:

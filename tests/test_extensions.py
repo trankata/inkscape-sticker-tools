@@ -610,6 +610,11 @@ class ExtensionCase(unittest.TestCase):
         message = result.stderr.decode("utf-8", "replace")
         self.assertIn("Mark layer", message)
         self.assertIn("no measurable size", message)
+        report = self.tmp / "doc_sticker_sheet_skipped.txt"
+        self.assertTrue(report.exists(), "diagnostic file missing")
+        text = report.read_text(encoding="utf-8")
+        self.assertIn("mark1", text)
+        self.assertIn("empty1", text)
 
     def test_sheet_can_skip_the_per_page_files(self):
         self.load(
