@@ -87,14 +87,10 @@ class StickerTrace(inkex.EffectExtension):
         pars.add_argument("--threshold", type=int, default=128)
         pars.add_argument("--cut", type=inkex.Boolean, default=True)
         pars.add_argument("--cut_offset", type=float, default=1.0)
-        pars.add_argument("--bg1", type=inkex.Boolean, default=False)
-        pars.add_argument("--bg1_offset", type=float, default=3.0)
-        pars.add_argument("--bg1_color", type=inkex.Color,
+        pars.add_argument("--bg", type=inkex.Boolean, default=False)
+        pars.add_argument("--bg_offset", type=float, default=4.0)
+        pars.add_argument("--bg_color", type=inkex.Color,
                           default=inkex.Color(0xFFFFFFFF))
-        pars.add_argument("--bg2", type=inkex.Boolean, default=False)
-        pars.add_argument("--bg2_offset", type=float, default=4.0)
-        pars.add_argument("--bg2_color", type=inkex.Color,
-                          default=inkex.Color(0x000000FF))
 
     def effect(self):
         images = selected_images(self.svg)
@@ -107,12 +103,9 @@ class StickerTrace(inkex.EffectExtension):
         cut_offset = max(0.0, float(self.options.cut_offset))
 
         printed = []
-        if self.options.bg1:
-            printed.append((max(0.0, float(self.options.bg1_offset)),
-                            self.options.bg1_color))
-        if self.options.bg2:
-            printed.append((max(0.0, float(self.options.bg2_offset)),
-                            self.options.bg2_color))
+        if self.options.bg:
+            printed.append((max(0.0, float(self.options.bg_offset)),
+                            self.options.bg_color))
         if not cut_enabled and not printed:
             raise inkex.AbortExtension(
                 "Nothing to draw: enable the cut contour or a printed background"
@@ -126,8 +119,6 @@ class StickerTrace(inkex.EffectExtension):
                     "contour, so no printed border shows outside the cut line."
                 )
 
-        # Painter's order: the widest background first, so it stays at the bottom.
-        printed.sort(key=lambda item: item[0], reverse=True)
         requests = [("print", offset, color) for offset, color in printed]
         if cut_enabled:
             requests.append(("cut", cut_offset, None))

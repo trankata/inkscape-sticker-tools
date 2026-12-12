@@ -3,35 +3,19 @@
   <name>Trace Transparent Image</name>
   <id>org.trankata.sticker.trace</id>
 
-  <param name="help" type="description">Traces the alpha outline of the selected
-images. Transparent holes are filled, so every offset follows the outer
-silhouette.
-
-CUT — red contour in a layer named “Cut”, offset from the artwork edge
-(1 mm by default). This is the line the cutter follows.
-
-PRINTED BACKGROUNDS — coloured shapes placed directly under each image. They
-are printed, not cut, and give the sticker a coloured bleed border. Set their
-offset wider than the cut offset (e.g. cut 1 mm, background 4 mm = 3 mm printed
-border) and pick the colour.
-
-Rotated, scaled and skewed images are traced in place.</param>
+  <param name="help" type="description">Red contour in the “Cut” layer = the cutting line.
+Printed background = coloured shape under the image, printed but not cut.</param>
 
   <param name="threshold" type="int" min="1" max="255" gui-text="Alpha threshold">128</param>
 
   <param name="cut" type="bool" gui-text="Cut contour (red, in Cut layer)">true</param>
   <param name="cut_offset" type="float" min="0" max="20" precision="2"
-         gui-text="Cut offset from the artwork (mm)">1</param>
+         gui-text="Cut offset (mm)">1</param>
 
-  <param name="bg1" type="bool" gui-text="Printed background 1 (not cut)">false</param>
-  <param name="bg1_offset" type="float" min="0" max="20" precision="2"
-         gui-text="Background 1 offset (mm)">3</param>
-  <param name="bg1_color" type="color" gui-text="Background 1 colour">4294967295</param>
-
-  <param name="bg2" type="bool" gui-text="Printed background 2 (not cut)">false</param>
-  <param name="bg2_offset" type="float" min="0" max="20" precision="2"
-         gui-text="Background 2 offset (mm)">4</param>
-  <param name="bg2_color" type="color" gui-text="Background 2 colour">255</param>
+  <param name="bg" type="bool" gui-text="Printed background (not cut)">false</param>
+  <param name="bg_offset" type="float" min="0" max="20" precision="2"
+         gui-text="Background offset (mm)">4</param>
+  <param name="bg_color" type="color" gui-text="Background colour">4294967295</param>
 
   <effect>
     <object-type>all</object-type>

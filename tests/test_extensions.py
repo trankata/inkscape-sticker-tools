@@ -192,8 +192,8 @@ class ExtensionCase(unittest.TestCase):
         out = self.load(
             self.run_extension(
                 "sticker_trace.py",
-                ["--id=img1", "--cut_offset=1", "--bg1=true",
-                 "--bg1_offset=5", "--bg1_color=4294967295"],
+                ["--id=img1", "--cut_offset=1", "--bg=true",
+                 "--bg_offset=5", "--bg_color=4294967295"],
                 svg,
             )
         )
@@ -210,28 +210,6 @@ class ExtensionCase(unittest.TestCase):
         self.assertAlmostEqual(bottom, expected[3] + 5.0, delta=0.6)
         self.assertEqual(len(self.cut_paths(out)), 1)
 
-    def test_trace_two_printed_backgrounds_are_ordered(self):
-        svg = svg_document(
-            '<g inkscape:groupmode="layer" inkscape:label="Art">'
-            '<image id="img1" x="20" y="30" width="100" height="100" '
-            'xlink:href="blob.png"/></g>'
-        )
-        out = self.load(
-            self.run_extension(
-                "sticker_trace.py",
-                ["--id=img1", "--cut=false", "--bg1=true", "--bg1_offset=3",
-                 "--bg1_color=4294967295", "--bg2=true", "--bg2_offset=7",
-                 "--bg2_color=255"],
-                svg,
-            )
-        )
-        children = list(sx.find_layer(out, "Art"))
-        self.assertEqual([child.tag_name for child in children],
-                         ["path", "path", "image"])
-        self.assertIn("#000000", children[0].get("style"))   # widest, at the bottom
-        self.assertIn("#ffffff", children[1].get("style"))
-        self.assertIsNone(sx.find_layer(out, "Cut"))
-
     def test_trace_can_skip_the_cut_contour(self):
         svg = svg_document(
             '<image id="img1" x="20" y="30" width="100" height="100" '
@@ -240,7 +218,7 @@ class ExtensionCase(unittest.TestCase):
         out = self.load(
             self.run_extension(
                 "sticker_trace.py",
-                ["--id=img1", "--cut=false", "--bg1=true", "--bg1_offset=2"],
+                ["--id=img1", "--cut=false", "--bg=true", "--bg_offset=2"],
                 svg,
             )
         )
