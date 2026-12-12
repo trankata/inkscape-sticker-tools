@@ -62,22 +62,25 @@ beneath the artwork and never reaches the cutter.
 
 ### 2. Sticker Sheet
 
-1. Select the artwork **together with its red `Cut` contour and printed
-   background** — a rubber-band selection around the sticker does exactly
-   that. Select copy for copy: whatever you leave out is not repeated.
+1. Select the stickers **together with their red `Cut` contours and printed
+   backgrounds** — a rubber-band selection around them does exactly that.
+   Whatever you leave out is not repeated.
 2. **Extensions → Sticker Tools → Sticker Sheet**.
+
+Every sticker in the selection is recognised on its own (its artwork, its
+printed background and its cut contour overlap, so they stay together), and
+several kinds can share one sheet.
 
 | Option | Meaning |
 |---|---|
-| Copies | How many stickers the sheet holds. |
-| Columns | `0` fits as many columns as the page allows. |
+| Copies of each sticker | How many copies every sticker kind gets. 4 kinds x 5 copies = 20 cells. |
+| Columns | `0` puts one row of kinds when they fit side by side, otherwise fits as many columns as possible. |
 | Spacing X/Y (mm) | Gap between neighbouring stickers. |
 | Page margin (mm) | Border kept free on every side of the page. |
-| Registration marks | Adds four L-shaped corners in the `Mark` layer, around the page margin (arms point outwards, so they never cross the artwork). |
 
-Copies keep their original layers, so the contours stay in `Cut`, the printed
-backgrounds stay under their artwork, and the grid is centred in the page
-margin.
+The grid is centred in the page margin, smaller stickers are centred in their
+cell, and copies keep their original layers: contours stay in `Cut`, printed
+backgrounds stay under their artwork.
 
 If the copies cannot fit, the extension refuses and says how many fit — it
 never places stickers off the page and never spreads them over several pages,
@@ -86,8 +89,9 @@ because one Inkscape page is one cutting job.
 ### 3. Cut
 
 Run **Extensions → SkyCutD24 Tools → SkyCut D24 [v5 FIXED]** on the sheet.
-Red is cut last; enable *Use markers* there if you asked for registration
-marks.
+Red is cut last. If you need L-shaped registration marks, use SkyCut's
+*Corner Markers* extension — it fills the `Mark` layer, which Sticker Sheet
+never touches.
 
 ## Limitations
 

@@ -71,6 +71,20 @@ class OffsetTests(unittest.TestCase):
         self.assertGreaterEqual(outer.sum(), inner.sum())
 
 
+class ClusterTests(unittest.TestCase):
+    def test_overlapping_boxes_join(self):
+        boxes = [(0, 0, 10, 10), (5, 5, 15, 15), (30, 0, 40, 10)]
+        self.assertEqual(core.cluster_boxes(boxes), [[0, 1], [2]])
+
+    def test_boxes_that_only_touch_stay_apart(self):
+        boxes = [(0, 0, 10, 10), (10, 0, 20, 10)]
+        self.assertEqual(core.cluster_boxes(boxes), [[0], [1]])
+
+    def test_overlap_is_transitive(self):
+        boxes = [(0, 0, 10, 10), (9, 0, 19, 10), (18, 0, 28, 10)]
+        self.assertEqual(core.cluster_boxes(boxes), [[0, 1, 2]])
+
+
 class GridTests(unittest.TestCase):
     def test_auto_columns(self):
         positions, cols, rows = core.grid_layout(20, 20.0, 20.0, 190.0, 270.0,

@@ -119,6 +119,39 @@ def trace_mask(mask, turdsize=2):
     return path.group(1), (group.group(1) if group else None)
 
 
+def cluster_boxes(boxes):
+    """Group ``(left, top, right, bottom)`` boxes that overlap.
+
+    Overlapping boxes are joined transitively; boxes that merely touch along
+    an edge stay separate (two stickers side by side).  Returns lists of
+    indices, ordered by their first index.
+    """
+    count = len(boxes)
+    parent = list(range(count))
+
+    def find(index):
+        while parent[index] != index:
+            parent[index] = parent[parent[index]]
+            index = parent[index]
+        return index
+
+    for i in range(count):
+        left_a, top_a, right_a, bottom_a = boxes[i]
+        for j in range(i + 1, count):
+            left_b, top_b, right_b, bottom_b = boxes[j]
+            if (left_a < right_b and left_b < right_a
+                    and top_a < bottom_b and top_b < bottom_a):
+                root_a, root_b = find(i), find(j)
+                if root_a != root_b:
+                    parent[root_a] = root_b
+
+    groups = {}
+    for index in range(count):
+        groups.setdefault(find(index), []).append(index)
+    return sorted((sorted(group) for group in groups.values()),
+                  key=lambda group: group[0])
+
+
 def _fit(length, size, gap):
     """How many ``size`` items separated by ``gap`` fit into ``length``."""
     if size <= 0:

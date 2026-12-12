@@ -269,28 +269,45 @@ class ExtensionCase(unittest.TestCase):
             self.assertAlmostEqual(top, 10.0 + py, delta=1e-6)
             self.assertAlmostEqual(right - left, 40.0, delta=1e-6)
 
-    def test_sheet_keeps_cut_layer_and_marks(self):
+    def test_sheet_repeats_every_sticker_kind(self):
+        square = Image.new("L", (200, 200), 0)
+        ImageDraw.Draw(square).rectangle([20, 20, 179, 179], fill=255)
+        rgba = Image.new("RGBA", (200, 200), (30, 120, 220, 0))
+        rgba.putalpha(square)
+        rgba.save(self.tmp / "square.png")
+        svg = svg_document(
+            '<g inkscape:groupmode="layer" inkscape:label="Art">'
+            '<image id="img1" x="20" y="30" width="40" height="40" '
+            'xlink:href="blob.png"/>'
+            '<image id="img2" x="100" y="30" width="40" height="40" '
+            'xlink:href="square.png"/></g>'
+            '<g inkscape:groupmode="layer" inkscape:label="Cut">'
+            '<path id="cut1" d="M 20,30 L 60,30 L 60,70 L 20,70 Z" '
+            'style="fill:none;stroke:#ff0000"/>'
+            '<path id="cut2" d="M 100,30 L 140,30 L 140,70 L 100,70 Z" '
+            'style="fill:none;stroke:#ff0000"/></g>'
+        )
         out = self.load(
             self.run_extension(
                 "sticker_sheet.py",
-                ["--id=img1", "--copies=2", "--gap_x=4", "--gap_y=4",
-                 "--margin=10", "--markers=true"],
-                self.sheet_document(),
+                ["--id=img1", "--id=img2", "--id=cut1", "--id=cut2",
+                 "--copies=3", "--gap_x=4", "--gap_y=4", "--margin=10"],
+                svg,
             )
         )
-        mark = sx.find_layer(out, "Mark")
-        self.assertIsNotNone(mark, "no Mark layer")
-        marks = mark.xpath("./svg:path")
-        self.assertEqual(len(marks), 4)
-        self.assertEqual(mark.get("sodipodi:insensitive"), "true")
-        # registration corners sit on the page margin, arms pointing outwards
-        corners = []
-        for path in marks:
-            segment = path.path.to_absolute()[1]
-            corners.append((float(segment.x), float(segment.y)))
-        corners.sort()
-        self.assertAlmostEqual(corners[0][0], 10.0, places=3)
-        self.assertAlmostEqual(corners[-1][0], 200.0, places=3)
+        self.assertEqual(len(out.xpath(".//svg:image")), 6)
+        self.assertEqual(len(self.cut_paths(out)), 6)
+        expected = {
+            "blob.png": [(63.0, 84.5), (63.0, 128.5), (63.0, 172.5)],
+            "square.png": [(107.0, 84.5), (107.0, 128.5), (107.0, 172.5)],
+        }
+        seen = {}
+        for element in out.xpath(".//svg:image"):
+            href = element.get(sx.XLINK_HREF)
+            left, top, _, _ = self.bbox(element)
+            seen.setdefault(href, []).append((round(left, 3), round(top, 3)))
+        for href, places in expected.items():
+            self.assertEqual(sorted(seen[href]), places, href)
 
     def test_sheet_refuses_more_copies_than_fit(self):
         result = self.run_extension(
