@@ -194,6 +194,20 @@ class PackTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             core.pack_layout([(300.0, 10.0)], 200.0, 200.0)
 
+    def test_tall_sticker_is_deferred_and_space_filled(self):
+        sizes = [(66.0, 90.0)] * 6 + [(66.0, 150.0), (66.0, 40.0)]
+        pages = core.pack_pages(sizes, 202.0, 289.0, gap_x=1.0, gap_y=1.0)
+        self.assertEqual(len(pages), 2)
+        first = pages[0]
+        self.assertEqual([index for index, *_ in first], [0, 1, 2, 3, 4, 5, 7])
+        self.assertEqual([index for index, *_ in pages[1]], [6])
+
+    def test_pages_are_centred(self):
+        pages = core.pack_layout([(40.0, 40.0)], 200.0, 100.0)
+        px, py, _, _ = pages[0][0]
+        self.assertAlmostEqual(px, 80.0)
+        self.assertAlmostEqual(py, 30.0)
+
 
 class CapacityTests(unittest.TestCase):
     def test_capacity_counts_columns_and_rows(self):

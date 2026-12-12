@@ -267,12 +267,16 @@ def grid_capacity(cell_w, cell_h, avail_w, avail_h, gap_x=0.0, gap_y=0.0,
     return cols, max_rows, cols * max_rows
 
 
-def pack_layout(sizes, avail_w, avail_h, gap_x=0.0, gap_y=0.0, columns=0):
-    """Place ``(width, height)`` stickers with exactly the requested gaps.
+def pack_pages(sizes, avail_w, avail_h, gap_x=0.0, gap_y=0.0, columns=0):
+    """Fill pages greedily with exact gaps, skipping what does not fit yet.
 
-    Stickers are packed left to right and wrap into rows; a row takes as many
-    as fit (or at most ``columns``).  Every page is centred in the available
-    area.  Returns a list of pages, each a list of ``(x, y, w, h)``.
+    Stickers are packed left to right and wrap into rows.  A sticker that does
+    not fit on the current page is deferred, and the following (smaller) ones
+    keep filling the remaining space, so pages do not end half empty.  Every
+    page is centred in the available area.
+
+    Returns pages of ``(index, x, y, width, height)``; indices refer to
+    ``sizes`` and keep their relative order within a page.
     """
     avail_w, avail_h = float(avail_w), float(avail_h)
     gap_x, gap_y = max(0.0, float(gap_x)), max(0.0, float(gap_y))
@@ -282,13 +286,8 @@ def pack_layout(sizes, avail_w, avail_h, gap_x=0.0, gap_y=0.0, columns=0):
     if not sizes:
         raise ValueError("Nothing to place")
 
-    pages = []
-    page = []
-    x = y = 0.0
-    row_height = 0.0
-    in_row = 0
+    sizes = [(float(width), float(height)) for width, height in sizes]
     for width, height in sizes:
-        width, height = float(width), float(height)
         if width <= 0 or height <= 0:
             raise ValueError("A sticker has no size")
         if width > avail_w or height > avail_h:
@@ -296,39 +295,62 @@ def pack_layout(sizes, avail_w, avail_h, gap_x=0.0, gap_y=0.0, columns=0):
                 "A sticker is larger than the page area. Reduce the page "
                 "margin, the sticker, or use a larger page."
             )
-        if in_row and columns and in_row >= columns:
-            y += row_height + gap_y
-            x = 0.0
-            row_height = 0.0
-            in_row = 0
-        if in_row and x + gap_x + width > avail_w + 1e-9:
-            y += row_height + gap_y
-            x = 0.0
-            row_height = 0.0
-            in_row = 0
-        if page and y + height > avail_h + 1e-9:
-            pages.append(page)
-            page = []
-            y = 0.0
-            x = 0.0
-            row_height = 0.0
-            in_row = 0
-        page.append((x, y, width, height))
-        x += width + gap_x
-        row_height = max(row_height, height)
-        in_row += 1
-    if page:
-        pages.append(page)
 
-    centred = []
-    for page in pages:
-        used_w = max(px + pw for px, _, pw, _ in page)
-        used_h = max(py + ph for _, py, _, ph in page)
+    pages = []
+    remaining = list(range(len(sizes)))
+    while remaining:
+        page = []
+        deferred = []
+        x = y = 0.0
+        row_height = 0.0
+        in_row = 0
+        for index in remaining:
+            width, height = sizes[index]
+            place_x, place_y = x, y
+            wrapped = bool(in_row) and (
+                (columns and in_row >= columns)
+                or x + width > avail_w + 1e-9
+            )
+            if wrapped:
+                place_x = 0.0
+                place_y = y + row_height + gap_y
+            if page and place_y + height > avail_h + 1e-9:
+                deferred.append(index)
+                continue
+            if wrapped:
+                y = place_y
+                x = 0.0
+                row_height = 0.0
+                in_row = 0
+            page.append((index, place_x, place_y, width, height))
+            x = place_x + width + gap_x
+            row_height = max(row_height, height)
+            in_row += 1
+        if not page:                       # nothing fit: place one anyway
+            index = remaining[0]
+            width, height = sizes[index]
+            page.append((index, 0.0, 0.0, width, height))
+            remaining = remaining[1:]
+        else:
+            remaining = deferred
+
+        used_w = max(px + pw for _, px, _, pw, _ in page)
+        used_h = max(py + ph for _, _, py, _, ph in page)
         offset_x = max(0.0, (avail_w - used_w) / 2.0)
         offset_y = max(0.0, (avail_h - used_h) / 2.0)
-        centred.append([(px + offset_x, py + offset_y, pw, ph)
-                        for px, py, pw, ph in page])
-    return centred
+        pages.append([
+            (index, px + offset_x, py + offset_y, pw, ph)
+            for index, px, py, pw, ph in page
+        ])
+    return pages
+
+
+def pack_layout(sizes, avail_w, avail_h, gap_x=0.0, gap_y=0.0, columns=0):
+    """Like :func:`pack_pages`, but only the positions per page."""
+    return [
+        [(px, py, pw, ph) for _, px, py, pw, ph in page]
+        for page in pack_pages(sizes, avail_w, avail_h, gap_x, gap_y, columns)
+    ]
 
 
 def grid_layout(count, size_w, size_h, avail_w, avail_h, gap_x=0.0, gap_y=0.0,

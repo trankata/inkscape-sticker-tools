@@ -154,8 +154,8 @@ class StickerSheet(inkex.EffectExtension):
         wanted = columns if columns > 0 else (kinds if kinds > 1 else 0)
 
         def pack(limit):
-            return core.pack_layout(sizes, area_w, area_h,
-                                    gap_x=gap_x, gap_y=gap_y, columns=limit)
+            return core.pack_pages(sizes, area_w, area_h,
+                                   gap_x=gap_x, gap_y=gap_y, columns=limit)
 
         try:
             try:
@@ -183,14 +183,13 @@ class StickerSheet(inkex.EffectExtension):
                     f"{page_w:g}", f"{page_h:g}")
 
         # Absolute top-left corner of every sticker, page by page.
-        cell_origins = []
+        cell_origins = [None] * total
         for page_offset, group in enumerate(layout):
-            for px, py, _w, _h in group:
-                cell_origins.append((
+            for index, px, py, _w, _h in group:
+                cell_origins[index] = (
                     area_x + px,
                     area_y + py + (first_index + page_offset) * page_h,
-                ))
-        assert len(cell_origins) == total
+                )
 
         for kind, (elements, box) in enumerate(units):
             for element in elements:
