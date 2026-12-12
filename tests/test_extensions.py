@@ -64,6 +64,15 @@ def write_blob(path, size=(200, 200)):
     rgba.save(path)
 
 
+def write_photo(path, size=(200, 200)):
+    """An opaque picture: white paper with a dark design in the middle."""
+    image = Image.new("RGB", size, (255, 255, 255))
+    draw = ImageDraw.Draw(image)
+    draw.rectangle([size[0] * 0.25, size[1] * 0.2,
+                    size[0] * 0.75, size[1] * 0.6], fill=(40, 90, 160))
+    image.save(path, "JPEG", quality=95)
+
+
 @unittest.skipUnless(HAVE_INKEX, "Inkscape's inkex is not available")
 class ExtensionCase(unittest.TestCase):
     def setUp(self):
@@ -684,6 +693,33 @@ class ExtensionCase(unittest.TestCase):
         self.assertFalse((folder / "doc_sheet2.svg").exists(),
                          "stale page file was not removed")
 
+    def test_sheet_keeps_overlapping_stickers_apart(self):
+        # two stickers whose artwork overlaps: two cut contours, so two units
+        svg = svg_document(
+            '<g inkscape:groupmode="layer" inkscape:label="Layer 1">'
+            '<image id="img1" x="20" y="30" width="40" height="40" '
+            'xlink:href="blob.png"/>'
+            '<image id="img2" x="40" y="30" width="40" height="40" '
+            'xlink:href="blob.png"/></g>'
+            '<g inkscape:groupmode="layer" inkscape:label="Cut">'
+            '<path id="cut1" d="M 20,30 L 60,30 L 60,70 L 20,70 Z" '
+            'style="fill:none;stroke:#ff0000"/>'
+            '<path id="cut2" d="M 40,30 L 80,30 L 80,70 L 40,70 Z" '
+            'style="fill:none;stroke:#ff0000"/></g>'
+        )
+        out = self.load(
+            self.run_extension(
+                "sticker_sheet.py",
+                ["--id=img1", "--id=img2", "--id=cut1", "--id=cut2",
+                 "--copies=1", "--gap_x=4", "--gap_y=4", "--margin=10"],
+                svg,
+            )
+        )
+        boxes = sorted(self.bbox(path) for path in self.cut_paths(out))
+        self.assertEqual(len(boxes), 2)
+        self.assertGreater(abs(boxes[0][0] - boxes[1][0]), 30.0,
+                           "the two stickers were merged into one unit")
+
     def test_sheet_drops_a_page_that_only_has_hidden_objects(self):
         svg = svg_document(
             '<sodipodi:namedview id="nv" xmlns:sodipodi='
@@ -767,6 +803,74 @@ class ExtensionCase(unittest.TestCase):
             root = inkex.load_svg(io.BytesIO(path.read_bytes())).getroot()
             pages = [el for el in root.iter() if el.tag.endswith("}page")]
             self.assertEqual(len(pages), 1, path.name)
+
+    # --- equal size ----------------------------------------------------
+
+    def size_document(self):
+        return svg_document(
+            '<g inkscape:groupmode="layer" inkscape:label="Layer 1">'
+            '<image id="img1" x="20" y="30" width="40" height="40" '
+            'xlink:href="blob.png"/>'
+            '<image id="img2" x="100" y="30" width="80" height="40" '
+            'xlink:href="blob.png"/></g>'
+            '<g inkscape:groupmode="layer" inkscape:label="Cut">'
+            '<path id="cut1" d="M 20,30 L 60,30 L 60,70 L 20,70 Z" '
+            'style="fill:none;stroke:#ff0000;stroke-width:2"/>'
+            '<path id="cut2" d="M 100,30 L 180,30 L 180,70 L 100,70 Z" '
+            'style="fill:none;stroke:#ff0000;stroke-width:2"/></g>'
+        )
+
+    def test_equal_size_makes_cut_heights_match(self):
+        out = self.load(
+            self.run_extension(
+                "sticker_size.py",
+                ["--id=img1", "--id=cut1", "--id=img2", "--id=cut2",
+                 "--mode=height", "--target=50", "--measure=auto",
+                 "--align=bottom"],
+                self.size_document(),
+            )
+        )
+        boxes = sorted(self.bbox(path) for path in self.cut_paths(out))
+        self.assertEqual(len(boxes), 2)
+        for box in boxes:
+            self.assertAlmostEqual(box[3] - box[1], 50.0, delta=0.4)
+        self.assertAlmostEqual(boxes[0][3], boxes[1][3], delta=0.4)
+        self.assertAlmostEqual(boxes[0][2] - boxes[0][0], 50.0, delta=0.6)
+        self.assertAlmostEqual(boxes[1][2] - boxes[1][0], 100.0, delta=1.0)
+        for path in self.cut_paths(out):
+            self.assertIn("stroke-width", path.get("style"))
+
+    def test_equal_size_measures_the_artwork_of_a_picture_with_background(self):
+        import sticker_size
+        write_photo(self.tmp / "photo.jpg")
+        svg = svg_document(
+            '<image id="img1" x="10" y="20" width="100" height="100" '
+            'xlink:href="photo.jpg"/>'
+        )
+        out = self.load(
+            self.run_extension(
+                "sticker_size.py",
+                ["--id=img1", "--mode=height", "--target=50", "--measure=auto"],
+                svg,
+            )
+        )
+        image = out.xpath(".//svg:image")[0]
+        box = sticker_size._image_ink_box(image, str(self.tmp / "doc.svg"))
+        self.assertAlmostEqual(box[3] - box[1], 50.0, delta=0.8)
+        self.assertAlmostEqual(box[2] - box[0], 62.5, delta=1.2)
+
+    def test_equal_size_can_leave_smaller_pictures_alone(self):
+        out = self.load(
+            self.run_extension(
+                "sticker_size.py",
+                ["--id=img1", "--id=cut1", "--mode=height", "--target=500",
+                 "--never_enlarge=true"],
+                self.size_document(),
+            )
+        )
+        boxes = [self.bbox(path) for path in self.cut_paths(out)]
+        self.assertAlmostEqual(boxes[0][3] - boxes[0][1], 40.0, delta=0.3)
+        self.assertAlmostEqual(boxes[0][2] - boxes[0][0], 40.0, delta=0.3)
 
     def test_sheet_can_put_pages_below(self):
         out = self.load(

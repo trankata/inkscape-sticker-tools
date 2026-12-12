@@ -109,6 +109,20 @@ def document_sources(svg):
     return sources, skipped
 
 
+def _in_cut_layer(element):
+    """True when the element sits in a layer called ``Cut``."""
+    node = element.getparent()
+    while node is not None:
+        if isinstance(node, Layer):
+            return (node.label or "").strip().lower() == "cut"
+        node = node.getparent()
+    return False
+
+
+def _overlap(a, b):
+    return a[2] > b[0] and a[0] < b[2] and a[3] > b[1] and a[1] < b[3]
+
+
 def sticker_units(sources, document_path):
     """Group the selection into stickers.
 
@@ -139,9 +153,42 @@ def sticker_units(sources, document_path):
     boxes = [_unit_box(el, document_path) for el in plain]
     known = [(box, element) for box, element in zip(boxes, plain) if box]
     unmeasured = [el for box, el in zip(boxes, plain) if not box]
-    for indices in core.cluster_boxes([box for box, _ in known]):
-        elements = [known[index][1] for index in indices]
-        units.append((elements, _union([known[index][0] for index in indices])))
+
+    # A cutting contour is one sticker by definition, so stickers are built
+    # around their contours and never merge two contours into one unit.
+    cuts = [(element, box) for box, element in known if _in_cut_layer(element)]
+    loose = [(box, element) for box, element in known if not _in_cut_layer(element)]
+    attached = {cut: [] for cut, _ in cuts}
+    leftovers = []
+    for box, element in loose:
+        best = None
+        for cut, cut_box in cuts:
+            if not _overlap(box, cut_box):
+                continue
+            area = max(1e-9, (box[2] - box[0]) * (box[3] - box[1]))
+            cover_x = max(0.0, min(box[2], cut_box[2]) - max(box[0], cut_box[0]))
+            cover_y = max(0.0, min(box[3], cut_box[3]) - max(box[1], cut_box[1]))
+            inside = (box[0] >= cut_box[0] - 1e-6
+                      and box[1] >= cut_box[1] - 1e-6
+                      and box[2] <= cut_box[2] + 1e-6
+                      and box[3] <= cut_box[3] + 1e-6)
+            cut_area = (cut_box[2] - cut_box[0]) * (cut_box[3] - cut_box[1])
+            # its own contour surrounds it and is the tightest one around it
+            key = (0 if inside else 1, -cover_x * cover_y / area, cut_area)
+            if best is None or key < best[0]:
+                best = (key, cut)
+        if best is None:
+            leftovers.append((box, element))
+        else:
+            attached[best[1]].append((box, element))
+    for cut, cut_box in cuts:
+        members = [cut] + [element for _, element in attached[cut]]
+        members_boxes = [cut_box] + [box for box, _ in attached[cut]]
+        units.append((members, _union(members_boxes)))
+
+    for indices in core.cluster_boxes([box for box, _ in leftovers]):
+        elements = [leftovers[index][1] for index in indices]
+        units.append((elements, _union([leftovers[index][0] for index in indices])))
 
     units.sort(key=lambda unit: (round(unit[1][1], 6), round(unit[1][0], 6)))
     return units, unmeasured
@@ -335,9 +382,8 @@ class StickerSheet(inkex.EffectExtension):
             for element in elements:
                 initial[element] = element.transform
 
+        copy_number = 0
         for kind, (elements, box) in enumerate(units):
-            for element in elements:
-                element.attrib.pop(STICKER_ATTR, None)
             cells = list(range(kind, total, kinds))
             for cell in cells:
                 x, y, turned = cell_origins[cell]
@@ -345,12 +391,17 @@ class StickerSheet(inkex.EffectExtension):
                 if cell == cells[0]:
                     for element in elements:
                         element.transform = sx.compose(matrix, initial[element])
-                else:
-                    for element in elements:
-                        duplicate = element.duplicate()
-                        duplicate.attrib.pop(STICKER_ATTR, None)
-                        duplicate.transform = sx.compose(matrix,
-                                                         initial[element])
+                    continue
+                # copies get their own marker, so a later run still knows which
+                # parts belong together (and never merges two copies)
+                copy_number += 1
+                for element in elements:
+                    duplicate = element.duplicate()
+                    marker = element.get(STICKER_ATTR)
+                    if marker:
+                        duplicate.set(STICKER_ATTR, f"{marker}#{copy_number}")
+                    duplicate.transform = sx.compose(matrix,
+                                                     initial[element])
 
         pages_before = len(self.svg.namedview.get_pages())
         self._trim_empty_pages(document_path)

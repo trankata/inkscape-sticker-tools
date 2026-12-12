@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<inkscape-extension xmlns="http://www.inkscape.org/namespaces/inkscape/extension">
+  <name>Equal Size (normalize heights)</name>
+  <id>org.trankata.sticker.size</id>
+
+  <param name="help" type="description">Makes the selected pictures or stickers the
+same height (or width), keeping their proportions.
+“Measure by auto” uses the cut contour when there is one, otherwise the visible
+artwork (for a JPG its background is removed first).
+Traced stickers are scaled as a whole, so their contour stays around the art.</param>
+
+  <param name="mode" type="optiongroup" appearance="combo" gui-text="Equalise">
+    <option value="height">height</option>
+    <option value="width">width</option>
+  </param>
+  <param name="target" type="float" min="1" max="500" precision="1"
+         gui-text="Target size (mm)">60</param>
+  <param name="measure" type="optiongroup" appearance="combo" gui-text="Measure by">
+    <option value="auto">auto (cut line, else artwork)</option>
+    <option value="cut">cut line</option>
+    <option value="artwork">artwork</option>
+  </param>
+  <param name="align" type="optiongroup" appearance="combo"
+         gui-text="Align after scaling">
+    <option value="none">nothing</option>
+    <option value="bottom">bottom edges</option>
+    <option value="top">top edges</option>
+    <option value="center">centres</option>
+  </param>
+  <param name="never_enlarge" type="bool"
+         gui-text="Never enlarge (leave smaller pictures alone)">false</param>
+
+  <effect>
+    <object-type>all</object-type>
+    <effects-menu>
+      <submenu name="Sticker Tools"/>
+    </effects-menu>
+  </effect>
+  <script>
+    <command location="inx" interpreter="python">sticker_size.py</command>
+  </script>
+</inkscape-extension>
