@@ -1,9 +1,27 @@
 name: CI
 on: [push, pull_request]
+
 jobs:
-  syntax:
+  unit:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: python3 -m py_compile sticker_trace.py
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: sudo apt-get update && sudo apt-get install -y potrace
+      - run: python3 -m pip install --upgrade pip numpy scipy pillow
+      - run: python3 -m py_compile sticker_core.py sticker_inkex.py sticker_trace.py sticker_sheet.py
       - run: bash -n install.sh uninstall.sh
+      - run: python3 -m unittest discover -s tests -p 'test_core.py' -v
+
+  inkscape:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: sudo apt-get update && sudo apt-get install -y potrace inkscape
+      - run: python3 -m pip install --upgrade pip numpy scipy pillow
+      - run: PYTHONPATH=/usr/share/inkscape/extensions python3 -m unittest discover -s tests -p 'test_extensions.py' -v

@@ -2,7 +2,17 @@
 <inkscape-extension xmlns="http://www.inkscape.org/namespace/inkscape/extension">
   <name>Trace Transparent Image</name>
   <id>org.trankata.sticker.trace</id>
+
+  <param name="help" type="description">Traces the alpha outline of the selected
+images and creates a red contour in a layer named “Cut”.
+Holes inside the artwork are filled, so the cut follows the outer silhouette.
+Use “White margin” to grow the contour, leaving a white border around the art.
+Then run Extensions → Sticker Tools → Sticker Sheet to repeat it.</param>
+
   <param name="threshold" type="int" min="1" max="255" gui-text="Alpha threshold">128</param>
+  <param name="margin" type="float" min="0" max="20" precision="2"
+         gui-text="White margin around the sticker (mm)">0</param>
+
   <effect>
     <object-type>all</object-type>
     <effects-menu>

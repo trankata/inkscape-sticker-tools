@@ -1,0 +1,169 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Pure helpers for the Sticker Tools Inkscape extensions.
+
+This module deliberately does not import inkex: everything works on numpy
+masks, PNG bytes and plain numbers, so it can be unit tested without
+Inkscape.  The extensions are responsible for mapping image pixels into
+document coordinates.
+"""
+
+from __future__ import annotations
+
+import math
+import re
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+from scipy import ndimage
+
+POTRACE_GROUP_RE = re.compile(r'<g[^>]*\btransform="([^"]+)"')
+POTRACE_PATH_RE = re.compile(r'<path[^>]*?\bd="([^"]+)"')
+
+
+class TraceError(RuntimeError):
+    """Raised when a mask cannot be traced."""
+
+
+def alpha_mask(image, threshold=128):
+    """Boolean mask of the pixels whose alpha is at least ``threshold``."""
+    threshold = int(max(1, min(255, int(threshold))))
+    alpha = np.asarray(image.getchannel("A"))
+    return alpha >= threshold
+
+
+def fill_internal_holes(mask):
+    """Fill transparent holes so that only the outer silhouette is kept."""
+    return ndimage.binary_fill_holes(mask)
+
+
+def dilate_mask(mask, radius_px):
+    """Grow ``mask`` by a round radius of ``radius_px`` image pixels.
+
+    Returns ``(dilated, origin_x, origin_y)``.  ``origin_*`` is the position of
+    the returned array's (0, 0) inside the input mask, so callers can map
+    coordinates back.  A non-positive radius returns the mask unchanged with
+    origin (0, 0).
+    """
+    radius_px = float(radius_px)
+    if radius_px <= 0:
+        return mask, 0, 0
+    pad = int(math.ceil(radius_px)) + 2
+    padded = np.pad(np.asarray(mask, dtype=bool), pad, mode="constant",
+                    constant_values=False)
+    distance = ndimage.distance_transform_edt(~padded)
+    return distance <= radius_px, -pad, -pad
+
+
+def trace_mask(mask, turdsize=2):
+    """Trace a boolean mask with potrace.
+
+    Returns ``(path_data, transform)``: the SVG path written by potrace and the
+    SVG transform string it applies to that path.  Together they describe the
+    outline in mask pixel coordinates (origin top-left, y down).
+    """
+    exe = shutil.which("potrace")
+    if not exe:
+        raise TraceError("potrace is not installed")
+    mask = np.asarray(mask, dtype=bool)
+    if not mask.any():
+        raise TraceError("nothing to trace: the mask is empty")
+
+    # --flat writes all subpaths of one image as a single <path> element.
+    args = [exe, "-s", "--flat", "--turdsize", str(int(max(0, turdsize)))]
+
+    with tempfile.TemporaryDirectory(prefix="sticker-trace-") as tmp:
+        tmp = Path(tmp)
+        bmp = tmp / "mask.bmp"
+        out = tmp / "mask.svg"
+        # potrace reads a 1-bit BMP and treats black as the foreground.
+        Image.fromarray(np.where(mask, 0, 255).astype("uint8")).convert("1").save(bmp)
+        result = subprocess.run(
+            args + ["-o", str(out), str(bmp)],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        if result.returncode != 0 or not out.exists():
+            raise TraceError(
+                "potrace failed: " + result.stderr.decode(errors="replace")[:500]
+            )
+        text = out.read_text(encoding="utf-8", errors="replace")
+
+    group = POTRACE_GROUP_RE.search(text)
+    path = POTRACE_PATH_RE.search(text)
+    if not path:
+        raise TraceError("potrace returned no path")
+    return path.group(1), (group.group(1) if group else None)
+
+
+def _fit(length, size, gap):
+    """How many ``size`` items separated by ``gap`` fit into ``length``."""
+    if size <= 0:
+        return 0
+    return int(math.floor((length + gap) / (size + gap) + 1e-9))
+
+
+def grid_layout(count, size_w, size_h, avail_w, avail_h, gap_x=0.0, gap_y=0.0,
+                columns=0, align="center"):
+    """Place ``count`` copies of a ``size_w`` x ``size_h`` sticker in a grid.
+
+    Returns ``(positions, columns, rows)`` where every position is the top-left
+    corner of a copy, relative to the available area.  Raises ``ValueError``
+    when the copies cannot fit.
+    """
+    count = int(count)
+    if count < 1:
+        raise ValueError("The number of copies must be at least 1")
+    size_w = float(size_w)
+    size_h = float(size_h)
+    avail_w = float(avail_w)
+    avail_h = float(avail_h)
+    gap_x = max(0.0, float(gap_x))
+    gap_y = max(0.0, float(gap_y))
+    if size_w <= 0 or size_h <= 0:
+        raise ValueError("The sticker has no size")
+    if avail_w <= 0 or avail_h <= 0:
+        raise ValueError("The page has no room left inside its margins")
+    if size_w > avail_w or size_h > avail_h:
+        raise ValueError(
+            "The sticker is larger than the page area. Reduce the sticker, "
+            "the page margin, or use a larger page."
+        )
+
+    max_cols = max(1, _fit(avail_w, size_w, gap_x))
+    max_rows = max(1, _fit(avail_h, size_h, gap_y))
+    columns = int(columns)
+    if columns and columns > max_cols:
+        raise ValueError(
+            f"{columns} columns do not fit: the page fits {max_cols} "
+            f"({avail_w:.1f} mm of room for {size_w:.1f} mm stickers)."
+        )
+    cols = columns if columns > 0 else max_cols
+    rows = int(math.ceil(count / cols))
+    if rows > max_rows:
+        raise ValueError(
+            f"{count} copies need {cols} x {rows} cells, but the page fits "
+            f"{cols * max_rows} copies ({cols} columns x {max_rows} rows). "
+            "Reduce the copies, spacing or margin, or use a larger page."
+        )
+
+    used_w = cols * size_w + (cols - 1) * gap_x
+    used_h = rows * size_h + (rows - 1) * gap_y
+    if align == "topleft":
+        offset_x = offset_y = 0.0
+    else:
+        offset_x = max(0.0, (avail_w - used_w) / 2.0)
+        offset_y = max(0.0, (avail_h - used_h) / 2.0)
+
+    positions = []
+    for index in range(count):
+        col, row = index % cols, index // cols
+        positions.append((
+            offset_x + col * (size_w + gap_x),
+            offset_y + row * (size_h + gap_y),
+        ))
+    return positions, cols, rows

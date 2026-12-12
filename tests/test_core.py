@@ -1,0 +1,108 @@
+#!/usr/bin/env python3
+"""Unit tests for sticker_core: no Inkscape required."""
+
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+import numpy as np
+from PIL import Image
+
+import sticker_core as core
+
+
+def make_image(alpha):
+    rgba = np.zeros(alpha.shape + (4,), dtype=np.uint8)
+    rgba[..., 0] = 20
+    rgba[..., 3] = alpha
+    return Image.fromarray(rgba, "RGBA")
+
+
+class MaskTests(unittest.TestCase):
+    def test_threshold_keeps_pixels_at_or_above(self):
+        alpha = np.array([[0, 127, 128, 255]], dtype=np.uint8)
+        mask = core.alpha_mask(make_image(alpha), 128)
+        self.assertEqual(mask.tolist(), [[False, False, True, True]])
+
+    def test_fill_internal_holes(self):
+        mask = np.zeros((9, 9), dtype=bool)
+        mask[1:8, 1:8] = True
+        mask[3:6, 3:6] = False
+        filled = core.fill_internal_holes(mask)
+        self.assertTrue(filled[4, 4])
+        self.assertFalse(filled[0, 0])
+
+    def test_dilate_zero_is_identity(self):
+        mask = np.zeros((5, 5), dtype=bool)
+        mask[2, 2] = True
+        out, ox, oy = core.dilate_mask(mask, 0)
+        self.assertEqual((ox, oy), (0, 0))
+        self.assertTrue(np.array_equal(out, mask))
+
+    def test_dilate_grows_a_round_border(self):
+        mask = np.zeros((21, 21), dtype=bool)
+        mask[10, 10] = True
+        out, ox, oy = core.dilate_mask(mask, 3)
+        self.assertLess(ox, 0)
+        self.assertLess(oy, 0)
+        # mask pixel (10, 10) lives at (10 - ox, 10 - oy) in the new array
+        cx, cy = 10 - ox, 10 - oy
+        self.assertTrue(out[cy, cx])
+        self.assertTrue(out[cy, cx + 3])
+        self.assertFalse(out[cy, cx + 4])
+        self.assertTrue(out[cy + 2, cx + 2])   # 2.83 px away, inside
+        self.assertFalse(out[cy + 3, cx + 3])  # 4.24 px away, outside
+
+
+class GridTests(unittest.TestCase):
+    def test_auto_columns(self):
+        positions, cols, rows = core.grid_layout(20, 20.0, 20.0, 190.0, 270.0,
+                                                 gap_x=2.0, gap_y=2.0)
+        self.assertEqual(cols, 8)
+        self.assertEqual(rows, 3)
+        self.assertEqual(len(positions), 20)
+        self.assertAlmostEqual(positions[0][0], (190 - (8 * 20 + 7 * 2)) / 2)
+        self.assertAlmostEqual(positions[1][0] - positions[0][0], 22.0)
+        self.assertAlmostEqual(positions[8][1] - positions[0][1], 22.0)
+
+    def test_too_many_copies_is_refused(self):
+        with self.assertRaises(ValueError):
+            core.grid_layout(100, 20.0, 20.0, 190.0, 270.0, gap_x=2.0, gap_y=2.0)
+
+    def test_explicit_columns_beyond_capacity_is_refused(self):
+        with self.assertRaises(ValueError):
+            core.grid_layout(10, 20.0, 20.0, 90.0, 270.0, columns=6)
+
+    def test_sticker_larger_than_page_is_refused(self):
+        with self.assertRaises(ValueError):
+            core.grid_layout(1, 200.0, 20.0, 190.0, 270.0)
+
+    def test_topleft_align(self):
+        positions, _, _ = core.grid_layout(1, 20.0, 20.0, 190.0, 270.0,
+                                           align="topleft")
+        self.assertEqual(positions[0], (0.0, 0.0))
+
+    def test_zero_copies_is_refused(self):
+        with self.assertRaises(ValueError):
+            core.grid_layout(0, 20.0, 20.0, 190.0, 270.0)
+
+
+@unittest.skipIf(core.shutil.which("potrace") is None, "potrace is not installed")
+class TraceTests(unittest.TestCase):
+    def test_trace_returns_path_inside_the_mask(self):
+        mask = np.zeros((40, 30), dtype=bool)
+        mask[10:20, 10:20] = True
+        data, transform = core.trace_mask(mask)
+        self.assertTrue(data.startswith("M"))
+        self.assertTrue(transform)
+
+    def test_empty_mask_raises(self):
+        with self.assertRaises(core.TraceError):
+            core.trace_mask(np.zeros((4, 4), dtype=bool))
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

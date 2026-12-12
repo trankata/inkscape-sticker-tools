@@ -1,0 +1,263 @@
+#!/usr/bin/env python3
+"""Headless end-to-end tests for the Inkscape extensions.
+
+Skipped when Inkscape's inkex module cannot be imported.
+"""
+
+import io
+import math
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+INKEX_DIR = Path("/usr/share/inkscape/extensions")
+sys.path.insert(0, str(ROOT))
+
+
+def _bootstrap_inkex():
+    try:
+        import inkex  # noqa: F401
+        return True
+    except ImportError:
+        if not INKEX_DIR.exists():
+            return False
+        sys.path.insert(0, str(INKEX_DIR))
+        try:
+            import inkex  # noqa: F401
+            return True
+        except ImportError:
+            return False
+
+
+HAVE_INKEX = _bootstrap_inkex()
+if HAVE_INKEX:
+    import inkex
+    import numpy as np
+    from PIL import Image, ImageDraw
+    import sticker_core as core
+    import sticker_inkex as sx
+
+PAGE = (
+    '<svg xmlns="http://www.w3.org/2000/svg" '
+    'xmlns:xlink="http://www.w3.org/1999/xlink" '
+    'xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" '
+    'width="210mm" height="297mm" viewBox="0 0 210 297">'
+)
+
+
+def svg_document(body):
+    return PAGE + body + "</svg>"
+
+
+def write_blob(path, size=(200, 200)):
+    alpha = Image.new("L", size, 0)
+    draw = ImageDraw.Draw(alpha)
+    side = min(size)
+    draw.ellipse([side * 0.1, side * 0.1, side * 0.7, side * 0.7], fill=255)
+    draw.ellipse([side * 0.3, side * 0.3, side * 0.5, side * 0.5], fill=0)
+    draw.ellipse([side * 0.78, side * 0.78, side * 0.9, side * 0.9], fill=255)
+    rgba = Image.new("RGBA", size, (30, 120, 220, 0))
+    rgba.putalpha(alpha)
+    rgba.save(path)
+
+
+@unittest.skipUnless(HAVE_INKEX, "Inkscape's inkex is not available")
+class ExtensionCase(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="sticker-test-"))
+        self.addCleanup(lambda: __import__("shutil").rmtree(self.tmp, ignore_errors=True))
+        write_blob(self.tmp / "blob.png")
+
+    def run_extension(self, script, args, svg_text, document=True):
+        env = dict(os.environ)
+        env["PYTHONPATH"] = os.pathsep.join(
+            [str(INKEX_DIR)] + ([env["PYTHONPATH"]] if env.get("PYTHONPATH") else [])
+        )
+        if document:
+            env["DOCUMENT_PATH"] = str(self.tmp / "doc.svg")
+        return __import__("subprocess").run(
+            [sys.executable, str(ROOT / script), *args],
+            input=svg_text.encode("utf-8"),
+            capture_output=True,
+            cwd=str(self.tmp),
+            env=env,
+        )
+
+    def load(self, result):
+        self.assertEqual(result.returncode, 0, result.stderr.decode("utf-8", "replace"))
+        return inkex.load_svg(io.StringIO(result.stdout.decode("utf-8"))).getroot()
+
+    def cut_paths(self, svg):
+        layer = sx.find_layer(svg, "Cut")
+        self.assertIsNotNone(layer, "no Cut layer in the output")
+        return layer.xpath(".//svg:path")
+
+    def bbox(self, element):
+        return sx.element_bbox(element, str(self.tmp / "doc.svg"))
+
+    # --- tracing -------------------------------------------------------
+
+    def ink_bbox(self, x, y, placed_w, placed_h):
+        """Where the opaque ink of blob.png lands in document units."""
+        with Image.open(self.tmp / "blob.png") as im:
+            mask = core.fill_internal_holes(core.alpha_mask(im, 128))
+            scale_x = placed_w / im.width
+            scale_y = placed_h / im.height
+        ys, xs = mask.nonzero()
+        return (
+            x + xs.min() * scale_x,
+            y + ys.min() * scale_y,
+            x + (xs.max() + 1) * scale_x,
+            y + (ys.max() + 1) * scale_y,
+        )
+
+    def test_trace_creates_red_contour_in_cut_layer(self):
+        svg = svg_document(
+            '<g inkscape:groupmode="layer" inkscape:label="Art">'
+            '<image id="img1" x="20" y="30" width="100" height="100" '
+            'xlink:href="blob.png"/></g>'
+        )
+        out = self.load(self.run_extension("sticker_trace.py", ["--id=img1"], svg))
+        paths = self.cut_paths(out)
+        self.assertEqual(len(paths), 1)
+        self.assertIn("stroke:#ff0000", paths[0].get("style"))
+        left, top, right, bottom = self.bbox(paths[0])
+        expected = self.ink_bbox(20.0, 30.0, 100.0, 100.0)
+        self.assertAlmostEqual(left, expected[0], delta=0.6)
+        self.assertAlmostEqual(top, expected[1], delta=0.6)
+        self.assertAlmostEqual(right, expected[2], delta=0.6)
+        self.assertAlmostEqual(bottom, expected[3], delta=0.6)
+
+    def test_trace_margin_grows_the_contour(self):
+        svg = svg_document(
+            '<image id="img1" x="20" y="30" width="100" height="100" '
+            'xlink:href="blob.png"/>'
+        )
+        out = self.load(
+            self.run_extension(
+                "sticker_trace.py", ["--id=img1", "--margin=3"], svg
+            )
+        )
+        left, top, right, bottom = self.bbox(self.cut_paths(out)[0])
+        expected = self.ink_bbox(20.0, 30.0, 100.0, 100.0)
+        self.assertAlmostEqual(left, expected[0] - 3.0, delta=0.6)
+        self.assertAlmostEqual(top, expected[1] - 3.0, delta=0.6)
+        self.assertAlmostEqual(right, expected[2] + 3.0, delta=0.6)
+        self.assertAlmostEqual(bottom, expected[3] + 3.0, delta=0.6)
+
+    def test_trace_follows_a_rotated_image(self):
+        # A square is centrally symmetric, so its bounding box keeps the same
+        # centre under rotation and grows by cos + sin of the angle.
+        square = Image.new("L", (200, 200), 0)
+        ImageDraw.Draw(square).rectangle([20, 20, 179, 179], fill=255)
+        rgba = Image.new("RGBA", (200, 200), (30, 120, 220, 0))
+        rgba.putalpha(square)
+        rgba.save(self.tmp / "square.png")
+        svg = svg_document(
+            '<image id="img1" x="20" y="30" width="100" height="100" '
+            'xlink:href="square.png" transform="rotate(20 70 80)"/>'
+        )
+        out = self.load(self.run_extension("sticker_trace.py", ["--id=img1"], svg))
+        left, top, right, bottom = self.bbox(self.cut_paths(out)[0])
+        self.assertAlmostEqual((left + right) / 2.0, 70.0, delta=0.6)
+        self.assertAlmostEqual((top + bottom) / 2.0, 80.0, delta=0.6)
+        rotated = 80.0 * (math.cos(math.radians(20)) + math.sin(math.radians(20)))
+        self.assertAlmostEqual(right - left, rotated, delta=0.8)
+
+    def test_trace_refuses_a_fully_transparent_image(self):
+        Image.new("RGBA", (20, 20), (0, 0, 0, 0)).save(self.tmp / "empty.png")
+        svg = svg_document(
+            '<image id="img1" x="0" y="0" width="10" height="10" '
+            'xlink:href="empty.png"/>'
+        )
+        result = self.run_extension("sticker_trace.py", ["--id=img1"], svg)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("transparent", result.stderr.decode("utf-8", "replace"))
+
+    # --- sheet builder -------------------------------------------------
+
+    def sheet_document(self):
+        return svg_document(
+            '<g inkscape:groupmode="layer" inkscape:label="Art">'
+            '<image id="img1" x="20" y="30" width="40" height="40" '
+            'xlink:href="blob.png"/></g>'
+            '<g inkscape:groupmode="layer" inkscape:label="Cut">'
+            '<path id="cut1" d="M 20,30 L 60,30 L 60,70 L 20,70 Z" '
+            'style="fill:none;stroke:#ff0000;stroke-width:0.25"/></g>'
+        )
+
+    def test_sheet_repeats_artwork_and_cut_contours(self):
+        out = self.load(
+            self.run_extension(
+                "sticker_sheet.py",
+                ["--id=img1", "--id=cut1", "--copies=6", "--columns=3",
+                 "--gap_x=4", "--gap_y=4", "--margin=10"],
+                self.sheet_document(),
+            )
+        )
+        images = out.xpath(".//svg:image")
+        self.assertEqual(len(images), 6)
+        self.assertEqual(len(self.cut_paths(out)), 6)
+        images.sort(key=lambda el: (self.bbox(el)[1], self.bbox(el)[0]))
+        positions, _, _ = core.grid_layout(6, 40.0, 40.0, 190.0, 277.0,
+                                           gap_x=4.0, gap_y=4.0, columns=3)
+        for element, (px, py) in zip(images, positions):
+            left, top, right, bottom = self.bbox(element)
+            self.assertAlmostEqual(left, 10.0 + px, delta=1e-6)
+            self.assertAlmostEqual(top, 10.0 + py, delta=1e-6)
+            self.assertAlmostEqual(right - left, 40.0, delta=1e-6)
+
+    def test_sheet_keeps_cut_layer_and_marks(self):
+        out = self.load(
+            self.run_extension(
+                "sticker_sheet.py",
+                ["--id=img1", "--copies=2", "--gap_x=4", "--gap_y=4",
+                 "--margin=10", "--markers=true"],
+                self.sheet_document(),
+            )
+        )
+        mark = sx.find_layer(out, "Mark")
+        self.assertIsNotNone(mark, "no Mark layer")
+        marks = mark.xpath("./svg:path")
+        self.assertEqual(len(marks), 4)
+        self.assertEqual(mark.get("sodipodi:insensitive"), "true")
+        # registration corners sit on the page margin, arms pointing outwards
+        corners = []
+        for path in marks:
+            segment = path.path.to_absolute()[1]
+            corners.append((float(segment.x), float(segment.y)))
+        corners.sort()
+        self.assertAlmostEqual(corners[0][0], 10.0, places=3)
+        self.assertAlmostEqual(corners[-1][0], 200.0, places=3)
+
+    def test_sheet_refuses_more_copies_than_fit(self):
+        result = self.run_extension(
+            "sticker_sheet.py",
+            ["--id=img1", "--copies=200", "--columns=3", "--margin=10"],
+            self.sheet_document(),
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("copies", result.stderr.decode("utf-8", "replace"))
+
+    def test_sheet_ignores_mark_layer_when_repeating(self):
+        body = self.sheet_document().replace("</svg>", "")
+        body += (
+            '<g inkscape:groupmode="layer" inkscape:label="Mark">'
+            '<path d="M 0,0 L 5,0" data-type="sheet-mark"/></g></svg>'
+        )
+        out = self.load(
+            self.run_extension(
+                "sticker_sheet.py",
+                ["--id=img1", "--id=cut1", "--copies=2", "--margin=10"],
+                body,
+            )
+        )
+        self.assertEqual(len(out.xpath(".//svg:image")), 2)
+        self.assertEqual(len(sx.find_layer(out, "Mark").xpath("./svg:path")), 1)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

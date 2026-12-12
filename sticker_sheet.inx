@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<inkscape-extension xmlns="http://www.inkscape.org/namespace/inkscape/extension">
+  <name>Sticker Sheet</name>
+  <id>org.trankata.sticker.sheet</id>
+
+  <param name="help" type="description">Repeats the selected sticker artwork as a grid
+on the current page, ready for Extensions → SkyCutD24 Tools.
+Select the artwork together with its red Cut contour (or a group holding both).
+Copies keep their layers, so the red contours stay in “Cut”.
+With “Registration marks” the Mark layer gets four L-shaped corners around the
+page margin.</param>
+
+  <param name="copies" type="int" min="1" max="500" gui-text="Copies">20</param>
+  <param name="columns" type="int" min="0" max="50"
+         gui-text="Columns (0 = fit as many as possible)">0</param>
+  <param name="gap_x" type="float" min="0" max="50" precision="1"
+         gui-text="Horizontal spacing (mm)">3</param>
+  <param name="gap_y" type="float" min="0" max="50" precision="1"
+         gui-text="Vertical spacing (mm)">3</param>
+  <param name="margin" type="float" min="0" max="50" precision="1"
+         gui-text="Page margin (mm)">8</param>
+  <param name="markers" type="bool"
+         gui-text="Add L-shaped registration marks (Mark layer)">false</param>
+
+  <effect>
+    <object-type>all</object-type>
+    <effects-menu>
+      <submenu name="Sticker Tools"/>
+    </effects-menu>
+  </effect>
+  <script>
+    <command location="inx" interpreter="python">sticker_sheet.py</command>
+  </script>
+</inkscape-extension>
