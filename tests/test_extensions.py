@@ -225,6 +225,23 @@ class ExtensionCase(unittest.TestCase):
         self.assertIsNone(sx.find_layer(out, "Cut"))
         self.assertEqual(len(out.xpath(".//svg:path")), 1)
 
+    def test_trace_removes_a_white_background(self):
+        art = Image.new("RGB", (200, 200), "white")
+        ImageDraw.Draw(art).ellipse([40, 40, 159, 159], fill=(200, 60, 60))
+        art.save(self.tmp / "white_bg.png")
+        svg = svg_document(
+            '<image id="img1" x="20" y="30" width="100" height="100" '
+            'xlink:href="white_bg.png"/>'
+        )
+        out = self.load(
+            self.run_extension("sticker_trace.py", ["--id=img1", "--cut_offset=0"], svg)
+        )
+        left, top, right, bottom = self.bbox(self.cut_paths(out)[0])
+        self.assertAlmostEqual(left, 40.0, delta=1.0)
+        self.assertAlmostEqual(top, 50.0, delta=1.0)
+        self.assertAlmostEqual(right, 100.0, delta=1.0)
+        self.assertAlmostEqual(bottom, 110.0, delta=1.0)
+
     def test_trace_needs_at_least_one_offset(self):
         svg = svg_document(
             '<image id="img1" x="20" y="30" width="10" height="10" '

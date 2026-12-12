@@ -46,6 +46,7 @@ Restart Inkscape. Everything lands in
 | Option | Meaning |
 |---|---|
 | Alpha threshold | Alpha value (0–255) that counts as “ink”. 128 is a good default. |
+| Background tolerance | For opaque images (JPG, or a background baked into the PNG): how far a pixel may differ from the border colour and still count as background. 0–100, default 16. |
 | Cut contour | Draw (or skip) the red cutting path in the `Cut` layer. |
 | Cut offset (mm) | Distance from the artwork edge to the cut line. Default 1 mm; `0` cuts exactly on the edge. |
 | Printed background | A coloured shape under the image: printed, never cut. |
@@ -54,8 +55,15 @@ Restart Inkscape. Everything lands in
 
 So for a 3 mm coloured border: **cut offset 1 mm**, **background offset 4 mm**.
 
-The cut line and the printed background share one silhouette: the alpha edge
-with transparent holes filled. Rotated, scaled and skewed images are traced in
+**Transparent or not?** Transparent PNG/WebP is traced by its alpha channel.
+An opaque image is handled automatically: the background colour is taken from
+the image border, everything close to it that is connected to the border is
+removed, and light areas *enclosed* by the artwork stay part of the sticker
+(so a white eye in a character is not cut out). Raise the *background
+tolerance* when scanning a JPG with compression noise around the edge.
+
+The cut line and the printed background share one silhouette: the outer edge
+of the artwork with transparent holes filled. Rotated, scaled and skewed images are traced in
 place — the contours follow the image's own transform. The printed background
 is inserted directly **under** the image in the same layer, so it prints
 beneath the artwork and never reaches the cutter.
@@ -95,8 +103,8 @@ never touches.
 
 ## Limitations
 
-- Only transparent artwork is traced. A white-background / opaque tracer is
-  the next tool.
+- Background removal expects a plain, fairly uniform background (white or one
+  colour). Photos with busy backgrounds are not supported.
 - One sheet per page; for more copies, repeat on a second document or use a
   bigger page.
 - `potrace` must be installed.

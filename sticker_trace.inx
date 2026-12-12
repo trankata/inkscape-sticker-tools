@@ -3,10 +3,12 @@
   <name>Trace Transparent Image</name>
   <id>org.trankata.sticker.trace</id>
 
-  <param name="help" type="description">Red contour in the “Cut” layer = the cutting line.
-Printed background = coloured shape under the image, printed but not cut.</param>
+  <param name="help" type="description">Red contour in “Cut” = cutting line; printed background = colour under the art.
+Transparent PNGs are traced by alpha; JPG / white background is removed automatically.</param>
 
   <param name="threshold" type="int" min="1" max="255" gui-text="Alpha threshold">128</param>
+  <param name="tolerance" type="int" min="0" max="100"
+         gui-text="Background tolerance (opaque images)">16</param>
 
   <param name="cut" type="bool" gui-text="Cut contour (red, in Cut layer)">true</param>
   <param name="cut_offset" type="float" min="0" max="20" precision="2"

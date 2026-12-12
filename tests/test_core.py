@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw
 
 import sticker_core as core
 
@@ -69,6 +69,39 @@ class OffsetTests(unittest.TestCase):
         self.assertTrue(outer[cy, cx + 3])
         self.assertFalse(outer[cy, cx + 4])
         self.assertGreaterEqual(outer.sum(), inner.sum())
+
+
+class BackgroundTests(unittest.TestCase):
+    def test_white_background_goes_but_inner_white_stays(self):
+        img = Image.new("RGB", (40, 40), "white")
+        draw = ImageDraw.Draw(img)
+        draw.ellipse([5, 5, 34, 34], fill="black")
+        draw.ellipse([14, 14, 25, 25], fill="white")
+        mode, mask = core.image_mask(img, 128, 16)
+        self.assertEqual(mode, "colour")
+        self.assertFalse(mask[0, 0])       # border background removed
+        self.assertTrue(mask[20, 6])       # the black ring stays
+        self.assertTrue(mask[20, 20])      # enclosed white is artwork
+
+    def test_tolerance_removes_near_background_pixels(self):
+        img = Image.new("RGB", (30, 30), "white")
+        draw = ImageDraw.Draw(img)
+        draw.rectangle([10, 10, 19, 19], fill="black")
+        draw.rectangle([0, 0, 2, 2], fill=(230, 230, 230))
+        mode, strict = core.image_mask(img, 128, 0)
+        self.assertEqual(mode, "colour")
+        self.assertTrue(strict[0, 0])       # 25 levels away: artwork
+        mode, loose = core.image_mask(img, 128, 40)
+        self.assertFalse(loose[0, 0])       # within tolerance: background
+
+    def test_transparent_image_uses_alpha(self):
+        alpha = np.zeros((10, 10), dtype=np.uint8)
+        alpha[3:7, 3:7] = 255
+        rgba = np.zeros((10, 10, 4), dtype=np.uint8)
+        rgba[..., 3] = alpha
+        mode, mask = core.image_mask(Image.fromarray(rgba, "RGBA"), 128, 16)
+        self.assertEqual(mode, "alpha")
+        self.assertEqual(int(mask.sum()), 16)
 
 
 class ClusterTests(unittest.TestCase):

@@ -36,6 +36,54 @@ def alpha_mask(image, threshold=128):
     return alpha >= threshold
 
 
+def background_colour(image, border=2):
+    """Median colour of the image border, as (r, g, b)."""
+    rgb = np.asarray(image.convert("RGB"), dtype=np.int16)
+    height, width = rgb.shape[:2]
+    reach = max(1, min(int(border), height // 2, width // 2))
+    edge = np.concatenate([
+        rgb[:reach].reshape(-1, 3),
+        rgb[-reach:].reshape(-1, 3),
+        rgb[:, :reach].reshape(-1, 3),
+        rgb[:, -reach:].reshape(-1, 3),
+    ])
+    return np.median(edge, axis=0)
+
+
+def colour_mask(image, tolerance=16.0, border=2):
+    """Ink mask for an image with a plain background.
+
+    Pixels close to the border colour are background, but only where that
+    background is connected to the image border: light areas enclosed by the
+    artwork stay part of the sticker.
+    """
+    rgb = np.asarray(image.convert("RGB"), dtype=np.int16)
+    background = np.abs(rgb - background_colour(image, border)).max(axis=2) <= float(tolerance)
+    labels, count = ndimage.label(background)
+    if count == 0:
+        return np.ones(rgb.shape[:2], dtype=bool)
+    edges = np.concatenate([labels[0, :], labels[-1, :], labels[:, 0], labels[:, -1]])
+    touching = [label for label in np.unique(edges) if label]
+    if not touching:
+        return np.ones(rgb.shape[:2], dtype=bool)
+    return ~np.isin(labels, touching)
+
+
+def image_mask(image, threshold=128, tolerance=16.0):
+    """Ink mask of an image and how it was found: ("alpha"|"colour", mask).
+
+    Transparent artwork is masked by its alpha channel; an opaque image (a
+    JPG, or a PNG with the background baked in) gets the plain background
+    removed instead.
+    """
+    threshold = int(max(1, min(255, int(threshold))))
+    if "A" in image.getbands():
+        alpha = np.asarray(image.getchannel("A"))
+        if float((alpha < threshold).mean()) > 0.005:
+            return "alpha", alpha >= threshold
+    return "colour", colour_mask(image, tolerance)
+
+
 def fill_internal_holes(mask):
     """Fill transparent holes so that only the outer silhouette is kept."""
     return ndimage.binary_fill_holes(mask)

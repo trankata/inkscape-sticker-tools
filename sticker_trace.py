@@ -43,15 +43,27 @@ def selected_images(svg):
     return images
 
 
-def trace_contours(image, svg, document_path, threshold, offsets_mm):
+def trace_contours(image, svg, document_path, threshold, tolerance, offsets_mm):
     """One path per offset in ``offsets_mm``, in document user units.
 
     Offset 0 follows the alpha edge exactly; larger values grow outwards.
     """
     im = sx.load_image(image, document_path)
-    mask = core.alpha_mask(im, threshold)
+    mode, mask = core.image_mask(im, threshold, tolerance)
     if not mask.any():
-        raise inkex.AbortExtension("An image is fully transparent; nothing to trace")
+        if mode == "alpha":
+            raise inkex.AbortExtension(
+                "An image is fully transparent; nothing to trace"
+            )
+        raise inkex.AbortExtension(
+            "No artwork found: the whole image looks like background"
+        )
+    if mode == "colour" and float(mask.mean()) > 0.999:
+        inkex.errormsg(
+            "Warning: the whole image looks like artwork, so the background "
+            "was not recognised. Raise the background tolerance, or use a "
+            "transparent PNG."
+        )
     mask = core.fill_internal_holes(mask)
 
     placement = sx.image_to_document(image, im.size)
@@ -85,6 +97,7 @@ def _style(color):
 class StickerTrace(inkex.EffectExtension):
     def add_arguments(self, pars):
         pars.add_argument("--threshold", type=int, default=128)
+        pars.add_argument("--tolerance", type=int, default=16)
         pars.add_argument("--cut", type=inkex.Boolean, default=True)
         pars.add_argument("--cut_offset", type=float, default=1.0)
         pars.add_argument("--bg", type=inkex.Boolean, default=False)
@@ -132,6 +145,7 @@ class StickerTrace(inkex.EffectExtension):
                 self.svg,
                 sx.document_path(self),
                 self.options.threshold,
+                self.options.tolerance,
                 [offset for _, offset, _ in requests],
             )
             for (kind, _offset, color), path in zip(requests, paths):
