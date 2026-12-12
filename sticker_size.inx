@@ -27,6 +27,8 @@ Traced stickers are scaled as a whole, so their contour stays around the art.</p
     <option value="top">top edges</option>
     <option value="center">centres</option>
   </param>
+  <param name="all_objects" type="bool"
+         gui-text="Resize everything in the document (ignore selection)">false</param>
   <param name="never_enlarge" type="bool"
          gui-text="Never enlarge (leave smaller pictures alone)">false</param>
 

@@ -17,7 +17,7 @@ if str(HERE) not in sys.path:
 
 import sticker_core as core
 import sticker_inkex as sx
-from sticker_sheet import sheet_sources, sticker_units
+from sticker_sheet import document_sources, sheet_sources, sticker_units
 
 
 def _cut_box(elements):
@@ -92,9 +92,13 @@ class StickerSize(inkex.EffectExtension):
         pars.add_argument("--measure", default="auto")
         pars.add_argument("--align", default="none")
         pars.add_argument("--never_enlarge", type=inkex.Boolean, default=False)
+        pars.add_argument("--all_objects", type=inkex.Boolean, default=False)
 
     def effect(self):
-        sources, in_mark = sheet_sources(self.svg)
+        if self.options.all_objects:
+            sources, in_mark = document_sources(self.svg)
+        else:
+            sources, in_mark = sheet_sources(self.svg)
         if not sources:
             raise inkex.AbortExtension(
                 "Select the stickers or pictures to make the same size"
@@ -112,10 +116,14 @@ class StickerSize(inkex.EffectExtension):
 
         scaled = []
         skipped = []
-        for elements, _box in units:
+        rows = []
+        for kind, (elements, _box) in enumerate(units):
             measure = None
+            source = "cut line"
             if measure_mode in ("auto", "cut"):
                 measure = _cut_box(elements)
+            if measure is None:
+                source = "artwork"
             if measure is None and measure_mode in ("auto", "artwork"):
                 measure = _art_box(elements, document_path)
             if measure is None:
@@ -142,6 +150,7 @@ class StickerSize(inkex.EffectExtension):
             for element in elements:
                 sx.apply_transform(element, matrix)
             scaled.append((elements, measure, factor))
+            rows.append((kind, source, current, factor))
 
         if align != "none" and len(scaled) > 1:
             def anchor_of(measure, factor):
@@ -160,12 +169,30 @@ class StickerSize(inkex.EffectExtension):
                         sx.translate(element, 0.0, dy)
 
         self._restore_cut_width()
+        self._write_log(mode, target, rows)
 
         if skipped:
             inkex.errormsg(
                 f"{len(scaled)} stickers resized, {len(skipped)} left alone: "
                 + ", ".join(sorted(set(skipped))) + "."
             )
+
+    def _write_log(self, mode, target, rows):
+        """Record what was measured and scaled, for diagnosis."""
+        mm = sx.uu_per_mm(self.svg)
+        lines = ["Equal Size - last run",
+                 f"mode: {mode}   target: {target / mm:.1f} mm", ""]
+        for kind, source, current, factor in rows:
+            lines.append(
+                f"sticker {kind + 1}: measured by {source}: {current / mm:.2f} mm"
+                f" -> x{factor:.3f} = {current * factor / mm:.2f} mm")
+        if not rows:
+            lines.append("nothing was measured")
+        try:
+            (HERE / "sticker_tools_size_last_run.txt").write_text(
+                "\n".join(lines) + "\n", encoding="utf-8")
+        except OSError:
+            pass
 
     def _restore_cut_width(self):
         width = sx.uu_per_mm(self.svg) * 0.25

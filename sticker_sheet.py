@@ -212,7 +212,8 @@ def _placement(box, x, y, rotated):
         turned)
 
 
-def balanced_layout(pages, sizes, area_w, area_h, gap_x, gap_y, wanted, rotate):
+def balanced_layout(pages, sizes, area_w, area_h, gap_x, gap_y, wanted, rotate,
+                    strategy="shelf"):
     """Spread the stickers over ``pages`` pages with similar total area.
 
     Tried from the fewest pages up, so the result uses no more pages than the
@@ -227,7 +228,7 @@ def balanced_layout(pages, sizes, area_w, area_h, gap_x, gap_y, wanted, rotate):
         for group in groups:
             packed = core.pack_pages([sizes[i] for i in group], area_w, area_h,
                                      gap_x=gap_x, gap_y=gap_y, columns=wanted,
-                                     rotate=rotate)
+                                     rotate=rotate, strategy=strategy)
             if len(packed) != 1:
                 layout = None
                 break
@@ -323,10 +324,12 @@ class StickerSheet(inkex.EffectExtension):
 
         rotate = bool(self.options.rotate)
 
+        strategy = "shelf" if wanted else "skyline"
+
         def pack(limit):
             return core.pack_pages(sizes, area_w, area_h,
                                    gap_x=gap_x, gap_y=gap_y, columns=limit,
-                                   rotate=rotate)
+                                   rotate=rotate, strategy=strategy)
 
         try:
             try:
@@ -341,7 +344,7 @@ class StickerSheet(inkex.EffectExtension):
         pages = len(layout)
         if pages > 1 and total <= 150:
             even = balanced_layout(pages, sizes, area_w, area_h,
-                                   gap_x, gap_y, wanted, rotate)
+                                   gap_x, gap_y, wanted, rotate, strategy)
             if even is not None and len(even) <= pages:
                 layout = even
         start_page = max(1, int(self.options.page))

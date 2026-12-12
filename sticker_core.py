@@ -295,8 +295,113 @@ def grid_capacity(cell_w, cell_h, avail_w, avail_h, gap_x=0.0, gap_y=0.0,
     return cols, max_rows, cols * max_rows
 
 
+def _skyline_spot(skyline, width, height, avail_w, avail_h):
+    """Lowest-left place for a box on the skyline, or None."""
+    best = None
+    for start in range(len(skyline)):
+        x = skyline[start][0]
+        if x + width > avail_w + 1e-9:
+            continue
+        y = 0.0
+        covered = 0.0
+        index = start
+        while index < len(skyline) and covered < width - 1e-9:
+            seg_x, seg_w, seg_y = skyline[index]
+            if seg_y > y:
+                y = seg_y
+            covered += seg_w
+            index += 1
+        if covered < width - 1e-9:
+            continue
+        if y + height > avail_h + 1e-9:
+            continue
+        key = (y, x)
+        if best is None or key < best[0]:
+            best = (key, x, y)
+    return None if best is None else (best[2], best[1])
+
+
+def _skyline_add(skyline, x, y, width, height):
+    """Raise the skyline over [x, x + width) to y + height."""
+    top = y + height
+    result = []
+    for seg_x, seg_w, seg_y in skyline:
+        seg_right = seg_x + seg_w
+        if seg_right <= x + 1e-9 or seg_x >= x + width - 1e-9:
+            result.append((seg_x, seg_w, seg_y))
+            continue
+        if seg_x < x - 1e-9:
+            result.append((seg_x, x - seg_x, seg_y))
+        result.append((max(seg_x, x), min(seg_right, x + width) - max(seg_x, x), top))
+        if seg_right > x + width + 1e-9:
+            result.append((x + width, seg_right - (x + width), seg_y))
+    result.sort(key=lambda segment: segment[0])
+    merged = []
+    for seg in result:
+        if merged and abs(merged[-1][2] - seg[2]) < 1e-9 and \
+                abs(merged[-1][0] + merged[-1][1] - seg[0]) < 1e-9:
+            merged[-1] = (merged[-1][0], merged[-1][1] + seg[1], merged[-1][2])
+        else:
+            merged.append(seg)
+    return merged
+
+
+def pack_pages_skyline(sizes, avail_w, avail_h, gap_x=0.0, gap_y=0.0,
+                       rotate=False):
+    """Fill pages bottom-left, closing the holes under shorter stickers.
+
+    Returns the same structure as :func:`pack_pages`.
+    """
+    avail_w, avail_h = float(avail_w), float(avail_h)
+    gap_x, gap_y = max(0.0, float(gap_x)), max(0.0, float(gap_y))
+    sizes = [(float(width), float(height)) for width, height in sizes]
+    pages = []
+    remaining = list(range(len(sizes)))
+    while remaining:
+        placed = []
+        skyline = [(0.0, avail_w, 0.0)]
+        rest = []
+        for index in remaining:
+            width, height = sizes[index]
+            options = [(width, height, False)]
+            if rotate:
+                options.append((height, width, True))
+            best = None
+            for w, h, turned in options:
+                spot = _skyline_spot(skyline, w + gap_x, h + gap_y,
+                                     avail_w, avail_h)
+                if spot is None:
+                    continue
+                y, x = spot
+                key = (round(y, 9), round(x, 9), 1 if turned else 0)
+                if best is None or key < best[0]:
+                    best = (key, w, h, turned, x, y)
+            if best is None:
+                rest.append(index)
+                continue
+            _, w, h, turned, x, y = best
+            placed.append((index, x, y, w, h, turned))
+            skyline = _skyline_add(skyline, x, y, w + gap_x, h + gap_y)
+        if not placed:                       # nothing fits at all
+            index = remaining[0]
+            width, height = sizes[index]
+            placed.append((index, 0.0, 0.0, width, height, False))
+            remaining = remaining[1:]
+        else:
+            remaining = rest
+        used_w = max(px + pw for _, px, _, pw, _, _ in placed)
+        used_h = max(py + ph for _, _, py, _, ph, _ in placed)
+        offset_x = max(0.0, (avail_w - used_w) / 2.0)
+        offset_y = max(0.0, (avail_h - used_h) / 2.0)
+        pages.append([
+            (index, px + offset_x, py + offset_y, pw, ph, turned)
+            for index, px, py, pw, ph, turned in placed
+        ])
+    return pages
+
+
 def pack_pages(sizes, avail_w, avail_h, gap_x=0.0, gap_y=0.0, columns=0,
-               rotate=False):
+               rotate=False, strategy="shelf"):
     """Fill pages with exact gaps, packing rows with whatever fits.
 
     Each row is filled left to right with the first stickers (in order) that
@@ -327,6 +432,10 @@ def pack_pages(sizes, avail_w, avail_h, gap_x=0.0, gap_y=0.0, columns=0,
                 "A sticker is larger than the page area. Reduce the page "
                 "margin, the sticker, or use a larger page."
             )
+
+    if strategy == "skyline":
+        return pack_pages_skyline(sizes, avail_w, avail_h, gap_x, gap_y,
+                                  rotate)
 
     pages = []
     remaining = list(range(len(sizes)))

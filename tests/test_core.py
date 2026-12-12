@@ -255,6 +255,25 @@ class PackTests(unittest.TestCase):
         self.assertAlmostEqual(py, 30.0)
 
 
+class SkylinePackingTests(unittest.TestCase):
+    def test_fills_the_hole_next_to_a_tall_sticker(self):
+        pages = core.pack_pages([(120, 50), (80, 40), (80, 60)], 200, 200, 0, 0,
+                                strategy="skyline")
+        self.assertEqual(len(pages), 1)
+        places = {index: (x, y) for index, x, y, _, _, _ in pages[0]}
+        top = min(y for _, y in places.values())      # pages are centred
+        places = {index: (x, y - top) for index, (x, y) in places.items()}
+        self.assertEqual(places[1], (120.0, 0.0))
+        self.assertEqual(places[2], (120.0, 40.0))
+
+    def test_skyline_uses_no_more_pages_than_shelves(self):
+        sizes = [(46, 98), (59, 93), (45, 65), (50, 69), (57, 68), (48, 84)]
+        sizes = sizes * 4
+        shelf = core.pack_pages(sizes, 202, 289, 1, 1)
+        sky = core.pack_pages(sizes, 202, 289, 1, 1, strategy="skyline")
+        self.assertLessEqual(len(sky), len(shelf))
+
+
 class CapacityTests(unittest.TestCase):
     def test_capacity_counts_columns_and_rows(self):
         cols, rows, total = core.grid_capacity(40.0, 40.0, 190.0, 277.0, 4.0, 4.0)
