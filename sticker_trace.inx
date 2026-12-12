@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <inkscape-extension xmlns="http://www.inkscape.org/namespace/inkscape/extension">
-  <name>Trace Transparent Image</name>
+  <name>Trace Image (PNG / JPG)</name>
   <id>org.trankata.sticker.trace</id>
 
   <param name="help" type="description">Red contour in “Cut” = cutting line; printed background = colour under the art.

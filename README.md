@@ -2,8 +2,9 @@
 
 Two Inkscape extensions for preparing die-cut stickers:
 
-1. **Trace Transparent Image** – traces the alpha outline of transparent
-   PNG/WebP artwork: a red cutting contour in a `Cut` layer, plus an optional
+1. **Trace Image (PNG / JPG)** – traces the outline of transparent PNG/WebP
+   artwork (by alpha) or of opaque images such as JPG (by removing the plain
+   background): a red cutting contour in a `Cut` layer, plus an optional
    printed background offset (bleed) under the image.
 2. **Sticker Sheet** – repeats the sticker as a grid on the page, ready for
    the SkyCut D24 extension.
@@ -37,11 +38,11 @@ Restart Inkscape. Everything lands in
 
 ## Use
 
-### 1. Trace Transparent Image
+### 1. Trace Image (PNG / JPG)
 
 1. Place one or more **transparent PNG/WebP** images in the document.
 2. Select the images (or a group that contains them).
-3. **Extensions → Sticker Tools → Trace Transparent Image**.
+3. **Extensions → Sticker Tools → Trace Image (PNG / JPG)**.
 
 | Option | Meaning |
 |---|---|
