@@ -24,6 +24,8 @@ and one cut-ready SVG per page is written next to the document.</param>
          gui-text="Put the sheet on page">1</param>
   <param name="rotate" type="bool"
          gui-text="Turn stickers 90° when that saves space">true</param>
+  <param name="save_files" type="bool"
+         gui-text="Save one cut-ready SVG per page (in a _sheets folder)">true</param>
   <param name="page_flow" type="optiongroup" appearance="combo"
          gui-text="New pages go">
     <option value="beside">to the right</option>

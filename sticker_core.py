@@ -297,13 +297,13 @@ def grid_capacity(cell_w, cell_h, avail_w, avail_h, gap_x=0.0, gap_y=0.0,
 
 def pack_pages(sizes, avail_w, avail_h, gap_x=0.0, gap_y=0.0, columns=0,
                rotate=False):
-    """Fill pages greedily with exact gaps, skipping what does not fit yet.
+    """Fill pages with exact gaps, packing rows with whatever fits.
 
-    Stickers are packed left to right and wrap into rows.  A sticker that does
-    not fit on the current page is deferred, and the following (smaller) ones
-    keep filling the remaining space, so pages do not end half empty.  With
-    ``rotate`` a sticker may be turned 90 degrees when it only fits that way.
-    Every page is centred in the available area.
+    Each row is filled left to right with the first stickers (in order) that
+    fit its remaining width, so a wide sticker cannot push the rest down.  A
+    sticker that does not fit the page is deferred.  With ``rotate`` a sticker
+    may be turned 90 degrees when it only fits that way.  Every page is centred
+    in the available area.
 
     Returns pages of ``(index, x, y, width, height, rotated)``; indices refer
     to ``sizes`` and keep their relative order within a page.
@@ -332,53 +332,47 @@ def pack_pages(sizes, avail_w, avail_h, gap_x=0.0, gap_y=0.0, columns=0,
     remaining = list(range(len(sizes)))
     while remaining:
         page = []
-        deferred = []
-        x = y = 0.0
-        row_height = 0.0
-        in_row = 0
-        for index in remaining:
-            width, height = sizes[index]
-            orientations = [(width, height, False)]
-            if rotate:
-                orientations.append((height, width, True))
-            chosen = None
-            for w, h, turned in orientations:
-                wraps = bool(in_row) and (
-                    (columns and in_row >= columns)
-                    or x + w > avail_w + 1e-9
-                )
-                place_x = 0.0 if wraps else x
-                place_y = y + row_height + gap_y if wraps else y
-                if place_x + w > avail_w + 1e-9:
+        y = 0.0
+        pool = remaining
+        while pool:
+            row = []
+            x = 0.0
+            row_height = 0.0
+            rest = []
+            for index in pool:
+                width, height = sizes[index]
+                orientations = [(width, height, False)]
+                if rotate:
+                    orientations.append((height, width, True))
+                chosen = None
+                for w, h, turned in orientations:
+                    if x + w > avail_w + 1e-9:
+                        continue
+                    if columns and len(row) >= columns:
+                        continue
+                    if y + max(row_height, h) > avail_h + 1e-9:
+                        continue
+                    chosen = (w, h, turned)
+                    break
+                if chosen is None:
+                    rest.append(index)
                     continue
-                if place_y + h > avail_h + 1e-9:
-                    continue
-                # prefer: no wrap, no taller row, no needless turning
-                grows = bool(in_row) and not wraps and h > row_height + 1e-9
-                score = (1 if wraps else 0, 1 if grows else 0,
-                         1 if turned else 0)
-                if chosen is None or score < chosen[0]:
-                    chosen = (score, w, h, turned, place_x, place_y, wraps)
-            if chosen is None:
-                deferred.append(index)
-                continue
-            _score, w, h, turned, place_x, place_y, wrapped = chosen
-            if wrapped:
-                y = place_y
-                x = 0.0
-                row_height = 0.0
-                in_row = 0
-            page.append((index, place_x, place_y, w, h, turned))
-            x = place_x + w + gap_x
-            row_height = max(row_height, h)
-            in_row += 1
-        if not page:                       # nothing fit: place one anyway
+                w, h, turned = chosen
+                row.append((index, x, y, w, h, turned))
+                x += w + gap_x
+                row_height = max(row_height, h)
+            if not row:
+                break
+            page.extend(row)
+            y += row_height + gap_y
+            pool = rest
+        if not page:                       # nothing fits at all
             index = remaining[0]
             width, height = sizes[index]
             page.append((index, 0.0, 0.0, width, height, False))
             remaining = remaining[1:]
         else:
-            remaining = deferred
+            remaining = pool
 
         used_w = max(px + pw for _, px, _, pw, _, _ in page)
         used_h = max(py + ph for _, _, py, _, ph, _ in page)

@@ -162,6 +162,7 @@ class StickerSheet(inkex.EffectExtension):
         pars.add_argument("--page", type=int, default=1)
         pars.add_argument("--page_flow", default="beside")
         pars.add_argument("--rotate", type=inkex.Boolean, default=True)
+        pars.add_argument("--save_files", type=inkex.Boolean, default=True)
 
     def effect(self):
         sources = sheet_sources(self.svg)
@@ -198,7 +199,7 @@ class StickerSheet(inkex.EffectExtension):
         gap_y = max(0.0, float(self.options.gap_y)) * mm
 
         columns = int(self.options.columns)
-        wanted = columns if columns > 0 else (kinds if kinds > 1 else 0)
+        wanted = columns if columns > 0 else 0
 
         rotate = bool(self.options.rotate)
 
@@ -289,6 +290,8 @@ class StickerSheet(inkex.EffectExtension):
             return (page_x, page_y, page_w, page_h)
 
     def _write_sheet_files(self, document_path, total):
+        if not self.options.save_files:
+            return
         pages = self.svg.namedview.get_pages()
         if len(pages) < 2:
             return

@@ -390,8 +390,8 @@ class ExtensionCase(unittest.TestCase):
         self.assertEqual(seen, {"blob.png": 3, "square.png": 3})
         places = sorted((round(self.bbox(el)[0], 3), round(self.bbox(el)[1], 3))
                         for el in self.cut_paths(out))
-        self.assertEqual(places, [(63.0, 84.5), (63.0, 128.5), (63.0, 172.5),
-                                  (107.0, 84.5), (107.0, 128.5), (107.0, 172.5)])
+        self.assertEqual(places, [(19.0, 106.5), (19.0, 150.5), (63.0, 106.5),
+                                  (63.0, 150.5), (107.0, 106.5), (151.0, 106.5)])
 
     def test_sheet_fills_following_pages_and_writes_cut_files(self):
         out = self.load(
@@ -404,8 +404,9 @@ class ExtensionCase(unittest.TestCase):
         )
         self.assertEqual(len(out.namedview.get_pages()), 2)
         self.assertEqual(len(out.xpath(".//svg:image")), 30)
-        first = self.tmp / "doc_sheet1.svg"
-        second = self.tmp / "doc_sheet2.svg"
+        folder = self.tmp / "doc_sheets"
+        first = folder / "doc_sheet1.svg"
+        second = folder / "doc_sheet2.svg"
         self.assertTrue(first.exists() and second.exists(), "per-page files missing")
         # 30 copies are spread evenly over the two pages
         for path, count, view in ((first, 15, "0 0 210 297"),
@@ -469,7 +470,7 @@ class ExtensionCase(unittest.TestCase):
         )
         self.assertEqual(len(out.namedview.get_pages()), 3)   # 24 + 24 + 2
         self.assertEqual(len(out.xpath(".//svg:image")), 50)
-        self.assertTrue((self.tmp / "doc_sheet3.svg").exists())
+        self.assertTrue((self.tmp / "doc_sheets" / "doc_sheet3.svg").exists())
 
     def test_sheet_keeps_exact_gaps_for_different_sizes(self):
         square = Image.new("L", (200, 200), 0)
@@ -544,6 +545,17 @@ class ExtensionCase(unittest.TestCase):
                 1 for el in out.xpath(".//svg:image")
                 if box.left <= self.bbox(el)[0] < box.left + box.width))
         self.assertEqual(sorted(per_page), [16, 16, 17])
+
+    def test_sheet_can_skip_the_per_page_files(self):
+        self.load(
+            self.run_extension(
+                "sticker_sheet.py",
+                ["--id=img1", "--id=cut1", "--copies=30", "--gap_x=4",
+                 "--gap_y=4", "--margin=10", "--save_files=false"],
+                self.sheet_document(),
+            )
+        )
+        self.assertFalse((self.tmp / "doc_sheets").exists())
 
     def test_sheet_can_put_pages_below(self):
         out = self.load(

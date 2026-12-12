@@ -94,6 +94,7 @@ beneath the artwork and never reaches the cutter.
 | Put the sheet on page | 1 = first page. More pages are added when the copies do not fit. |
 | New pages go | `to the right` (default) or `below`. |
 | Turn stickers 90° | Turns a sticker only when it does not fit the other way. Note that it is printed sideways too. |
+| Save one cut-ready SVG per page | Writes `mydoc_sheet1.svg` ... into a `mydoc_sheets/` folder next to the document. |
 
 So the page content is your choice: run the tool again per page with another
 selection and another page number.

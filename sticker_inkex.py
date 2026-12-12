@@ -419,7 +419,9 @@ def write_sheet_files(svg, document_path, page_rects):
             page.set("width", f"{page_w:g}")
             page.set("height", f"{page_h:g}")
 
-        target_path = document.parent / f"{document.stem}_sheet{index + 1}.svg"
+        folder = document.parent / f"{document.stem}_sheets"
+        folder.mkdir(exist_ok=True)
+        target_path = folder / f"{document.stem}_sheet{index + 1}.svg"
         target_path.write_bytes(etree.tostring(
             root, xml_declaration=True, encoding="UTF-8", standalone=False))
         written.append(target_path)
