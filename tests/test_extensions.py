@@ -504,6 +504,25 @@ class ExtensionCase(unittest.TestCase):
         for left, right in zip(row, row[1:]):
             self.assertAlmostEqual(right[0] - left[2], 1.0, delta=1e-6)
 
+    def test_sheet_balances_the_last_page(self):
+        out = self.load(
+            self.run_extension(
+                "sticker_sheet.py",
+                ["--id=img1", "--id=cut1", "--copies=49", "--gap_x=4",
+                 "--gap_y=4", "--margin=10"],
+                self.sheet_document(),
+            )
+        )
+        pages = out.namedview.get_pages()
+        self.assertEqual(len(pages), 3)
+        per_page = []
+        for index in range(len(pages)):
+            box = out.get_page_bbox(index)
+            per_page.append(sum(
+                1 for el in out.xpath(".//svg:image")
+                if box.left <= self.bbox(el)[0] < box.left + box.width))
+        self.assertEqual(sorted(per_page), [16, 16, 17])
+
     def test_sheet_can_put_pages_below(self):
         out = self.load(
             self.run_extension(

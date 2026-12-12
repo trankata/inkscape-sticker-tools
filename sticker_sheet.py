@@ -107,6 +107,32 @@ def sticker_units(sources, document_path):
     return units
 
 
+def balanced_layout(pages, sizes, area_w, area_h, gap_x, gap_y, wanted):
+    """Spread the stickers evenly over the same number of pages.
+
+    Used when the last page would only carry a couple of stickers while the
+    previous ones are full: the same pages are kept, but every page gets a
+    similar share.  Returns None when an even share cannot be packed.
+    """
+    count = len(sizes)
+    if pages < 2 or count < pages:
+        return None
+    base, extra = divmod(count, pages)
+    layout = []
+    start = 0
+    for index in range(pages):
+        share = base + (1 if index < extra else 0)
+        chunk = list(range(start, start + share))
+        start += share
+        packed = core.pack_pages([sizes[i] for i in chunk], area_w, area_h,
+                                 gap_x=gap_x, gap_y=gap_y, columns=wanted)
+        if len(packed) != 1:
+            return None
+        layout.append([(chunk[position], x, y, w, h)
+                       for position, (_, x, y, w, h) in enumerate(packed[0])])
+    return layout
+
+
 class StickerSheet(inkex.EffectExtension):
     def add_arguments(self, pars):
         pars.add_argument("--copies", type=int, default=20)
@@ -169,6 +195,11 @@ class StickerSheet(inkex.EffectExtension):
             raise inkex.AbortExtension(str(exc))
 
         pages = len(layout)
+        if pages > 1 and len(layout[-1]) < 0.35 * (total / pages):
+            even = balanced_layout(pages, sizes, area_w, area_h,
+                                   gap_x, gap_y, wanted)
+            if even is not None:
+                layout = even
         start_page = max(1, int(self.options.page))
         first_index = start_page - 1
         last_index = first_index + pages - 1
