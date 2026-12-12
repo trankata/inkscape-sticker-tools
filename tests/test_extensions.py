@@ -684,6 +684,32 @@ class ExtensionCase(unittest.TestCase):
         self.assertFalse((folder / "doc_sheet2.svg").exists(),
                          "stale page file was not removed")
 
+    def test_sheet_drops_a_page_that_only_has_hidden_objects(self):
+        svg = svg_document(
+            '<sodipodi:namedview id="nv" xmlns:sodipodi='
+            '"http://sodipodi.sourceforge.net/DTD/sodipodi-0.0.dtd">'
+            '<inkscape:page x="0" y="0" width="210" height="297"/>'
+            '<inkscape:page x="210" y="0" width="210" height="297"/>'
+            '</sodipodi:namedview>'
+            '<g inkscape:groupmode="layer" inkscape:label="Art">'
+            '<image id="img1" x="20" y="30" width="40" height="40" '
+            'xlink:href="blob.png"/></g>'
+            '<g inkscape:groupmode="layer" inkscape:label="Cut">'
+            '<path id="cut1" d="M 20,30 L 60,30 L 60,70 L 20,70 Z" '
+            'style="fill:none;stroke:#ff0000"/></g>'
+            '<g inkscape:groupmode="layer" inkscape:label="Old" '
+            'style="display:none">'
+            '<rect x="260" y="30" width="60" height="60"/></g>'
+        )
+        out = self.load(
+            self.run_extension(
+                "sticker_sheet.py",
+                ["--id=img1", "--id=cut1", "--copies=1", "--margin=10"],
+                svg,
+            )
+        )
+        self.assertEqual(len(out.namedview.get_pages()), 1)
+
     def test_sheet_can_put_pages_below(self):
         out = self.load(
             self.run_extension(

@@ -375,19 +375,24 @@ _DRAWING_TAGS = {
 }
 
 
+def _hidden_in_style(element):
+    style = (element.get("style") or "").replace(" ", "")
+    return "display:none" in style or "visibility:hidden" in style
+
+
 def _has_drawables(root):
-    """True when the (lxml) tree still contains something drawable."""
+    """True when the (lxml) tree still contains visible drawing content."""
     for element in root.iter():
         if element.tag not in _DRAWING_TAGS:
             continue
         node = element.getparent()
-        inside_defs = False
+        skip = False
         while node is not None:
-            if node.tag in _NON_DRAWING:
-                inside_defs = True
+            if node.tag in _NON_DRAWING or _hidden_in_style(node):
+                skip = True
                 break
             node = node.getparent()
-        if not inside_defs:
+        if not skip and not _hidden_in_style(element):
             return True
     return False
 

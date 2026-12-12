@@ -409,6 +409,8 @@ class StickerSheet(inkex.EffectExtension):
                 if sx.is_definition(element):
                     continue
                 try:
+                    if not element.is_visible():
+                        continue
                     box = element.bounding_box()
                 except Exception:
                     continue
