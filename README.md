@@ -45,18 +45,35 @@ Restart Inkscape. Everything lands in
 | Option | Meaning |
 |---|---|
 | Alpha threshold | Alpha value (0–255) that counts as “ink”. 128 is a good default. |
-| White margin (mm) | Grows the contour evenly, leaving a white border around the art. `0` cuts exactly on the edge. |
+| Cut contour | Draw (or skip) the red cutting path in the `Cut` layer. |
+| Cut offset (mm) | Distance from the artwork edge to the cut line. Default 1 mm, `0` cuts exactly on the edge. |
+| Printed background 1/2 | Coloured shapes placed under the image: printed, never cut. |
+| Background offset (mm) | How far each printed background grows past the artwork edge. It should be wider than the cut offset. |
+| Background colour | Fill of that printed shape — this is how you colour the border. |
 
-The contour follows the alpha edge, transparent holes inside the artwork are
-filled, and the result is a red path in the `Cut` layer. Rotated, scaled and
-skewed images are traced in place — the contour follows the image's own
-transform.
+Offsets, in plain words:
+
+```
+        ┌──────────── background 2 (print, e.g. 7 mm)
+        │ ┌────────── background 1 (print, e.g. 4 mm)
+        │ │ ┌──────── cut line   (e.g. 1 mm)
+        │ │ │ ┌────── artwork edge
+        ▼ ▼ ▼ ▼
+   ····█████████····
+```
+
+The cut line and the printed backgrounds share the same silhouette: the alpha
+edge with transparent holes filled. Rotated, scaled and skewed images are
+traced in place — the contours follow the image's own transform.
+
+The printed backgrounds are inserted directly **under** the image (same layer),
+so they print beneath the artwork and never reach the cutter.
 
 ### 2. Sticker Sheet
 
-1. Select the artwork **together with its red `Cut` contour** (or a group
-   holding both). Select copy for copy: if you only select the image, only the
-   images are repeated.
+1. Select the artwork **together with its red `Cut` contour and printed
+   backgrounds** — a rubber-band selection around the sticker does exactly
+   that. Select copy for copy: whatever you leave out is not repeated.
 2. **Extensions → Sticker Tools → Sticker Sheet**.
 
 | Option | Meaning |

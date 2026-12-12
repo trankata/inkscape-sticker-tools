@@ -59,6 +59,25 @@ def dilate_mask(mask, radius_px):
     return distance <= radius_px, -pad, -pad
 
 
+def offset_masks(mask, radii):
+    """Grow ``mask`` by every radius in ``radii``, sharing one coordinate frame.
+
+    Returns a list of ``(mask, origin_x, origin_y)`` in the same order as the
+    radii.  One distance transform serves all of them, and all results share
+    the same origin, so their coordinates can be mapped with one transform.
+    """
+    radii = [max(0.0, float(radius)) for radius in radii]
+    largest = max(radii) if radii else 0.0
+    if largest <= 0:
+        mask = np.asarray(mask, dtype=bool)
+        return [(mask, 0, 0) for _ in radii]
+    pad = int(math.ceil(largest)) + 2
+    padded = np.pad(np.asarray(mask, dtype=bool), pad, mode="constant",
+                    constant_values=False)
+    distance = ndimage.distance_transform_edt(~padded)
+    return [(distance <= radius, -pad, -pad) for radius in radii]
+
+
 def trace_mask(mask, turdsize=2):
     """Trace a boolean mask with potrace.
 

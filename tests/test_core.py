@@ -57,6 +57,20 @@ class MaskTests(unittest.TestCase):
         self.assertFalse(out[cy + 3, cx + 3])  # 4.24 px away, outside
 
 
+class OffsetTests(unittest.TestCase):
+    def test_offset_masks_share_one_frame(self):
+        mask = np.zeros((15, 15), dtype=bool)
+        mask[7, 7] = True
+        (inner, ox, oy), (outer, ox2, oy2) = core.offset_masks(mask, [0, 3])
+        self.assertEqual((ox, oy), (ox2, oy2))
+        cx, cy = 7 - ox, 7 - oy
+        self.assertTrue(inner[cy, cx])
+        self.assertFalse(inner[cy, cx + 1])
+        self.assertTrue(outer[cy, cx + 3])
+        self.assertFalse(outer[cy, cx + 4])
+        self.assertGreaterEqual(outer.sum(), inner.sum())
+
+
 class GridTests(unittest.TestCase):
     def test_auto_columns(self):
         positions, cols, rows = core.grid_layout(20, 20.0, 20.0, 190.0, 270.0,

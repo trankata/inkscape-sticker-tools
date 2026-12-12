@@ -120,7 +120,9 @@ class ExtensionCase(unittest.TestCase):
             '<image id="img1" x="20" y="30" width="100" height="100" '
             'xlink:href="blob.png"/></g>'
         )
-        out = self.load(self.run_extension("sticker_trace.py", ["--id=img1"], svg))
+        out = self.load(
+            self.run_extension("sticker_trace.py", ["--id=img1", "--cut_offset=0"], svg)
+        )
         paths = self.cut_paths(out)
         self.assertEqual(len(paths), 1)
         self.assertIn("stroke:#ff0000", paths[0].get("style"))
@@ -131,14 +133,14 @@ class ExtensionCase(unittest.TestCase):
         self.assertAlmostEqual(right, expected[2], delta=0.6)
         self.assertAlmostEqual(bottom, expected[3], delta=0.6)
 
-    def test_trace_margin_grows_the_contour(self):
+    def test_cut_offset_grows_the_contour(self):
         svg = svg_document(
             '<image id="img1" x="20" y="30" width="100" height="100" '
             'xlink:href="blob.png"/>'
         )
         out = self.load(
             self.run_extension(
-                "sticker_trace.py", ["--id=img1", "--margin=3"], svg
+                "sticker_trace.py", ["--id=img1", "--cut_offset=3"], svg
             )
         )
         left, top, right, bottom = self.bbox(self.cut_paths(out)[0])
@@ -160,7 +162,9 @@ class ExtensionCase(unittest.TestCase):
             '<image id="img1" x="20" y="30" width="100" height="100" '
             'xlink:href="square.png" transform="rotate(20 70 80)"/>'
         )
-        out = self.load(self.run_extension("sticker_trace.py", ["--id=img1"], svg))
+        out = self.load(
+            self.run_extension("sticker_trace.py", ["--id=img1", "--cut_offset=0"], svg)
+        )
         left, top, right, bottom = self.bbox(self.cut_paths(out)[0])
         self.assertAlmostEqual((left + right) / 2.0, 70.0, delta=0.6)
         self.assertAlmostEqual((top + bottom) / 2.0, 80.0, delta=0.6)
@@ -173,9 +177,86 @@ class ExtensionCase(unittest.TestCase):
             '<image id="img1" x="0" y="0" width="10" height="10" '
             'xlink:href="empty.png"/>'
         )
-        result = self.run_extension("sticker_trace.py", ["--id=img1"], svg)
+        result = self.run_extension(
+            "sticker_trace.py", ["--id=img1", "--cut_offset=0"], svg
+        )
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("transparent", result.stderr.decode("utf-8", "replace"))
+
+    def test_trace_printed_background_sits_under_the_image(self):
+        svg = svg_document(
+            '<g inkscape:groupmode="layer" inkscape:label="Art">'
+            '<image id="img1" x="20" y="30" width="100" height="100" '
+            'xlink:href="blob.png"/></g>'
+        )
+        out = self.load(
+            self.run_extension(
+                "sticker_trace.py",
+                ["--id=img1", "--cut_offset=1", "--bg1=true",
+                 "--bg1_offset=5", "--bg1_color=4294967295"],
+                svg,
+            )
+        )
+        children = list(sx.find_layer(out, "Art"))
+        self.assertEqual([child.tag_name for child in children], ["path", "image"])
+        background = children[0]
+        self.assertIn("#ffffff", background.get("style"))
+        self.assertIn("stroke:none", background.get("style"))
+        left, top, right, bottom = self.bbox(background)
+        expected = self.ink_bbox(20.0, 30.0, 100.0, 100.0)
+        self.assertAlmostEqual(left, expected[0] - 5.0, delta=0.6)
+        self.assertAlmostEqual(top, expected[1] - 5.0, delta=0.6)
+        self.assertAlmostEqual(right, expected[2] + 5.0, delta=0.6)
+        self.assertAlmostEqual(bottom, expected[3] + 5.0, delta=0.6)
+        self.assertEqual(len(self.cut_paths(out)), 1)
+
+    def test_trace_two_printed_backgrounds_are_ordered(self):
+        svg = svg_document(
+            '<g inkscape:groupmode="layer" inkscape:label="Art">'
+            '<image id="img1" x="20" y="30" width="100" height="100" '
+            'xlink:href="blob.png"/></g>'
+        )
+        out = self.load(
+            self.run_extension(
+                "sticker_trace.py",
+                ["--id=img1", "--cut=false", "--bg1=true", "--bg1_offset=3",
+                 "--bg1_color=4294967295", "--bg2=true", "--bg2_offset=7",
+                 "--bg2_color=255"],
+                svg,
+            )
+        )
+        children = list(sx.find_layer(out, "Art"))
+        self.assertEqual([child.tag_name for child in children],
+                         ["path", "path", "image"])
+        self.assertIn("#000000", children[0].get("style"))   # widest, at the bottom
+        self.assertIn("#ffffff", children[1].get("style"))
+        self.assertIsNone(sx.find_layer(out, "Cut"))
+
+    def test_trace_can_skip_the_cut_contour(self):
+        svg = svg_document(
+            '<image id="img1" x="20" y="30" width="100" height="100" '
+            'xlink:href="blob.png"/>'
+        )
+        out = self.load(
+            self.run_extension(
+                "sticker_trace.py",
+                ["--id=img1", "--cut=false", "--bg1=true", "--bg1_offset=2"],
+                svg,
+            )
+        )
+        self.assertIsNone(sx.find_layer(out, "Cut"))
+        self.assertEqual(len(out.xpath(".//svg:path")), 1)
+
+    def test_trace_needs_at_least_one_offset(self):
+        svg = svg_document(
+            '<image id="img1" x="20" y="30" width="10" height="10" '
+            'xlink:href="blob.png"/>'
+        )
+        result = self.run_extension(
+            "sticker_trace.py", ["--id=img1", "--cut=false"], svg
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Nothing to draw", result.stderr.decode("utf-8", "replace"))
 
     # --- sheet builder -------------------------------------------------
 

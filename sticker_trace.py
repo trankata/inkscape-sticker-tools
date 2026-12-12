@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Trace the alpha outline of the selected images into a ``Cut`` layer."""
+"""Trace the alpha outline of the selected images.
+
+Draws the cutting contour into a ``Cut`` layer and, optionally, printed
+background offsets (bleed) directly under each image.
+"""
 
 from __future__ import annotations
 
@@ -18,6 +22,7 @@ if str(HERE) not in sys.path:
 import sticker_core as core
 import sticker_inkex as sx
 
+CUT_COLOR = "#ff0000"
 CUT_STYLE = (
     "fill:none;stroke:{color};stroke-width:{width:.4f};"
     "stroke-linejoin:round;stroke-linecap:round"
@@ -38,8 +43,11 @@ def selected_images(svg):
     return images
 
 
-def trace_image(image, svg, document_path, threshold=128, margin_mm=0.0):
-    """Return a Path around ``image`` in document user units."""
+def trace_contours(image, svg, document_path, threshold, offsets_mm):
+    """One path per offset in ``offsets_mm``, in document user units.
+
+    Offset 0 follows the alpha edge exactly; larger values grow outwards.
+    """
     im = sx.load_image(image, document_path)
     mask = core.alpha_mask(im, threshold)
     if not mask.any():
@@ -47,32 +55,46 @@ def trace_image(image, svg, document_path, threshold=128, margin_mm=0.0):
     mask = core.fill_internal_holes(mask)
 
     placement = sx.image_to_document(image, im.size)
-    radius = 0.0
-    if margin_mm > 0:
-        # One image pixel in document units, averaged over both axes.
-        scale_x = math.hypot(placement.a, placement.b)
-        scale_y = math.hypot(placement.c, placement.d)
-        scale = (scale_x + scale_y) / 2.0
-        if scale > 0:
-            radius = float(margin_mm) * sx.uu_per_mm(svg) / scale
+    scale_x = math.hypot(placement.a, placement.b)
+    scale_y = math.hypot(placement.c, placement.d)
+    scale = (scale_x + scale_y) / 2.0 or 1.0
+    per_mm = sx.uu_per_mm(svg) / scale
+    masks = core.offset_masks(mask, [offset * per_mm for offset in offsets_mm])
 
-    mask, origin_x, origin_y = core.dilate_mask(mask, radius)
-    data, potrace_transform = core.trace_mask(mask)
+    paths = []
+    for offset_mask, origin_x, origin_y in masks:
+        if not offset_mask.any():
+            paths.append(None)
+            continue
+        data, potrace_transform = core.trace_mask(offset_mask)
+        path = Path(data)
+        if potrace_transform:
+            path = path.transform(Transform(potrace_transform))
+        # mask pixels -> image pixels -> document units
+        path = path.transform(
+            sx.compose(placement, Transform(translate=(origin_x, origin_y)))
+        )
+        paths.append(path)
+    return paths
 
-    path = Path(data)
-    if potrace_transform:
-        path = path.transform(Transform(potrace_transform))
-    # mask pixels -> image pixels -> document units
-    path = path.transform(
-        sx.compose(placement, Transform(translate=(origin_x, origin_y)))
-    )
-    return path
+
+def _style(color):
+    return f"fill:{color};stroke:none"
 
 
 class StickerTrace(inkex.EffectExtension):
     def add_arguments(self, pars):
         pars.add_argument("--threshold", type=int, default=128)
-        pars.add_argument("--margin", type=float, default=0.0)
+        pars.add_argument("--cut", type=inkex.Boolean, default=True)
+        pars.add_argument("--cut_offset", type=float, default=1.0)
+        pars.add_argument("--bg1", type=inkex.Boolean, default=False)
+        pars.add_argument("--bg1_offset", type=float, default=3.0)
+        pars.add_argument("--bg1_color", type=inkex.Color,
+                          default=inkex.Color(0xFFFFFFFF))
+        pars.add_argument("--bg2", type=inkex.Boolean, default=False)
+        pars.add_argument("--bg2_offset", type=float, default=4.0)
+        pars.add_argument("--bg2_color", type=inkex.Color,
+                          default=inkex.Color(0x000000FF))
 
     def effect(self):
         images = selected_images(self.svg)
@@ -80,20 +102,61 @@ class StickerTrace(inkex.EffectExtension):
             raise inkex.AbortExtension(
                 "Select one or more transparent images (PNG/WebP) to trace"
             )
-        layer = sx.cut_layer(self.svg)
-        width = sx.uu_per_mm(self.svg) * 0.25
+
+        cut_enabled = bool(self.options.cut)
+        cut_offset = max(0.0, float(self.options.cut_offset))
+
+        printed = []
+        if self.options.bg1:
+            printed.append((max(0.0, float(self.options.bg1_offset)),
+                            self.options.bg1_color))
+        if self.options.bg2:
+            printed.append((max(0.0, float(self.options.bg2_offset)),
+                            self.options.bg2_color))
+        if not cut_enabled and not printed:
+            raise inkex.AbortExtension(
+                "Nothing to draw: enable the cut contour or a printed background"
+            )
+
+        if cut_enabled and printed:
+            outermost = max(offset for offset, _ in printed)
+            if outermost < cut_offset:
+                inkex.errormsg(
+                    "Warning: the printed background is narrower than the cut "
+                    "contour, so no printed border shows outside the cut line."
+                )
+
+        # Painter's order: the widest background first, so it stays at the bottom.
+        printed.sort(key=lambda item: item[0], reverse=True)
+        requests = [("print", offset, color) for offset, color in printed]
+        if cut_enabled:
+            requests.append(("cut", cut_offset, None))
+
+        cut_layer = sx.cut_layer(self.svg) if cut_enabled else None
+        cut_width = sx.uu_per_mm(self.svg) * 0.25
+
         for image in images:
-            path = trace_image(
+            paths = trace_contours(
                 image,
                 self.svg,
                 sx.document_path(self),
-                threshold=self.options.threshold,
-                margin_mm=self.options.margin,
+                self.options.threshold,
+                [offset for _, offset, _ in requests],
             )
-            element = PathElement()
-            element.set("d", str(path))
-            element.set("style", CUT_STYLE.format(color="#ff0000", width=width))
-            layer.append(element)
+            for (kind, _offset, color), path in zip(requests, paths):
+                if path is None:
+                    continue
+                element = PathElement()
+                element.set("d", str(path))
+                if kind == "cut":
+                    element.set(
+                        "style", CUT_STYLE.format(color=CUT_COLOR, width=cut_width)
+                    )
+                    cut_layer.append(element)
+                else:
+                    element.set("style", _style(color))
+                    # printed offset: directly under its artwork
+                    image.addprevious(element)
 
 
 if __name__ == "__main__":
