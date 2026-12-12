@@ -115,6 +115,7 @@ class StickerSheet(inkex.EffectExtension):
         pars.add_argument("--gap_y", type=float, default=3.0)
         pars.add_argument("--margin", type=float, default=8.0)
         pars.add_argument("--page", type=int, default=1)
+        pars.add_argument("--page_flow", default="beside")
 
     def effect(self):
         sources = sheet_sources(self.svg)
@@ -177,19 +178,28 @@ class StickerSheet(inkex.EffectExtension):
                 raise inkex.AbortExtension(
                     "Several pages need Inkscape 1.2 or newer"
                 )
+            flow = str(self.options.page_flow or "beside")
             for index in range(existing, last_index + 1):
+                if index == 0:
+                    page_left, page_top = page_x, page_y
+                else:
+                    previous = self._page_rect(index - 1)
+                    if flow == "below":
+                        page_left = previous[0]
+                        page_top = previous[1] + previous[3]
+                    else:
+                        page_left = previous[0] + previous[2]
+                        page_top = previous[1]
                 self.svg.namedview.new_page(
-                    f"{page_x:g}", f"{page_y + index * page_h:g}",
+                    f"{page_left:g}", f"{page_top:g}",
                     f"{page_w:g}", f"{page_h:g}")
 
         # Absolute top-left corner of every sticker, page by page.
         cell_origins = [None] * total
         for page_offset, group in enumerate(layout):
+            left, top, _width, _height = self._page_rect(first_index + page_offset)
             for index, px, py, _w, _h in group:
-                cell_origins[index] = (
-                    area_x + px,
-                    area_y + py + (first_index + page_offset) * page_h,
-                )
+                cell_origins[index] = (left + margin + px, top + margin + py)
 
         for kind, (elements, box) in enumerate(units):
             for element in elements:
@@ -212,6 +222,14 @@ class StickerSheet(inkex.EffectExtension):
                     sx.translate(duplicate, step_x, step_y)
 
         self._write_sheet_files(document_path, total)
+
+    def _page_rect(self, index):
+        try:
+            bb = self.svg.get_page_bbox(index)
+            return (bb.left, bb.top, bb.width, bb.height)
+        except Exception:
+            page_x, page_y, page_w, page_h = sx.get_page_rect(self.svg)
+            return (page_x, page_y, page_w, page_h)
 
     def _write_sheet_files(self, document_path, total):
         pages = self.svg.namedview.get_pages()

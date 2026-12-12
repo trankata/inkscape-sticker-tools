@@ -408,7 +408,7 @@ class ExtensionCase(unittest.TestCase):
         second = self.tmp / "doc_sheet2.svg"
         self.assertTrue(first.exists() and second.exists(), "per-page files missing")
         for path, count, view in ((first, 24, "0 0 210 297"),
-                                  (second, 6, "0 297 210 297")):
+                                  (second, 6, "210 0 210 297")):
             root = inkex.load_svg(io.BytesIO(path.read_bytes())).getroot()
             self.assertEqual(len(root.xpath(".//svg:image")), count, path.name)
             self.assertEqual(len(self.cut_paths(root)), count, path.name)
@@ -426,7 +426,7 @@ class ExtensionCase(unittest.TestCase):
         self.assertEqual(len(out.namedview.get_pages()), 2)
         for element in out.xpath(".//svg:image"):
             left, top, right, bottom = self.bbox(element)
-            self.assertGreater(top, 297.0)
+            self.assertGreater(left, 210.0)
 
     def test_sheet_keeps_touching_stickers_apart(self):
         # the two outlines touch: the traced markers must keep them separate
@@ -503,6 +503,23 @@ class ExtensionCase(unittest.TestCase):
         self.assertEqual(len(row), 4)
         for left, right in zip(row, row[1:]):
             self.assertAlmostEqual(right[0] - left[2], 1.0, delta=1e-6)
+
+    def test_sheet_can_put_pages_below(self):
+        out = self.load(
+            self.run_extension(
+                "sticker_sheet.py",
+                ["--id=img1", "--id=cut1", "--copies=30", "--gap_x=4",
+                 "--gap_y=4", "--margin=10", "--page_flow=below"],
+                self.sheet_document(),
+            )
+        )
+        pages = out.namedview.get_pages()
+        self.assertEqual(len(pages), 2)
+        second = out.get_page_bbox(1)
+        self.assertAlmostEqual(second.left, 0.0, delta=1e-6)
+        self.assertAlmostEqual(second.top, 297.0, delta=1e-6)
+        tops = [self.bbox(el)[1] for el in out.xpath(".//svg:image")]
+        self.assertEqual(sum(1 for top in tops if top >= 297.0), 6)
 
     def test_sheet_ignores_mark_layer_when_repeating(self):
         body = self.sheet_document().replace("</svg>", "")

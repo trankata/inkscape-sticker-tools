@@ -92,6 +92,7 @@ beneath the artwork and never reaches the cutter.
 | Spacing X/Y (mm) | Exact gap between neighbouring stickers, measured on the outline that includes the printed background, so bleeds never touch. It does not depend on the sticker sizes. |
 | Page margin (mm) | Border kept free on every side of the page. |
 | Put the sheet on page | 1 = first page. More pages are added when the copies do not fit. |
+| New pages go | `to the right` (default) or `below`. |
 
 So the page content is your choice: run the tool again per page with another
 selection and another page number.

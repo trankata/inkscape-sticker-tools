@@ -22,6 +22,11 @@ and one cut-ready SVG per page is written next to the document.</param>
          gui-text="Page margin (mm)">8</param>
   <param name="page" type="int" min="1" max="50"
          gui-text="Put the sheet on page">1</param>
+  <param name="page_flow" type="optiongroup" appearance="combo"
+         gui-text="New pages go">
+    <option value="beside">to the right</option>
+    <option value="below">below</option>
+  </param>
 
   <effect>
     <object-type>all</object-type>
