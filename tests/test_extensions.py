@@ -407,8 +407,9 @@ class ExtensionCase(unittest.TestCase):
         first = self.tmp / "doc_sheet1.svg"
         second = self.tmp / "doc_sheet2.svg"
         self.assertTrue(first.exists() and second.exists(), "per-page files missing")
-        for path, count, view in ((first, 24, "0 0 210 297"),
-                                  (second, 6, "210 0 210 297")):
+        # 30 copies are spread evenly over the two pages
+        for path, count, view in ((first, 15, "0 0 210 297"),
+                                  (second, 15, "210 0 210 297")):
             root = inkex.load_svg(io.BytesIO(path.read_bytes())).getroot()
             self.assertEqual(len(root.xpath(".//svg:image")), count, path.name)
             self.assertEqual(len(self.cut_paths(root)), count, path.name)
@@ -504,6 +505,27 @@ class ExtensionCase(unittest.TestCase):
         for left, right in zip(row, row[1:]):
             self.assertAlmostEqual(right[0] - left[2], 1.0, delta=1e-6)
 
+    def test_sheet_turns_a_sticker_that_only_fits_sideways(self):
+        svg = svg_document(
+            '<g inkscape:groupmode="layer" inkscape:label="Art">'
+            '<image id="img1" x="0" y="0" width="210" height="20" '
+            'xlink:href="blob.png"/></g>'
+            '<g inkscape:groupmode="layer" inkscape:label="Cut">'
+            '<path id="cut1" d="M 0,0 L 210,0 L 210,20 L 0,20 Z" '
+            'style="fill:none;stroke:#ff0000"/></g>'
+        )
+        out = self.load(
+            self.run_extension(
+                "sticker_sheet.py",
+                ["--id=img1", "--id=cut1", "--copies=1", "--gap_x=1",
+                 "--gap_y=1", "--margin=4"],
+                svg,
+            )
+        )
+        left, top, right, bottom = self.bbox(self.cut_paths(out)[0])
+        self.assertAlmostEqual(right - left, 20.0, delta=0.6)
+        self.assertAlmostEqual(bottom - top, 210.0, delta=0.6)
+
     def test_sheet_balances_the_last_page(self):
         out = self.load(
             self.run_extension(
@@ -538,7 +560,7 @@ class ExtensionCase(unittest.TestCase):
         self.assertAlmostEqual(second.left, 0.0, delta=1e-6)
         self.assertAlmostEqual(second.top, 297.0, delta=1e-6)
         tops = [self.bbox(el)[1] for el in out.xpath(".//svg:image")]
-        self.assertEqual(sum(1 for top in tops if top >= 297.0), 6)
+        self.assertEqual(sum(1 for top in tops if top >= 297.0), 15)
 
     def test_sheet_ignores_mark_layer_when_repeating(self):
         body = self.sheet_document().replace("</svg>", "")

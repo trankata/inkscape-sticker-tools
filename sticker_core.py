@@ -295,16 +295,18 @@ def grid_capacity(cell_w, cell_h, avail_w, avail_h, gap_x=0.0, gap_y=0.0,
     return cols, max_rows, cols * max_rows
 
 
-def pack_pages(sizes, avail_w, avail_h, gap_x=0.0, gap_y=0.0, columns=0):
+def pack_pages(sizes, avail_w, avail_h, gap_x=0.0, gap_y=0.0, columns=0,
+               rotate=False):
     """Fill pages greedily with exact gaps, skipping what does not fit yet.
 
     Stickers are packed left to right and wrap into rows.  A sticker that does
     not fit on the current page is deferred, and the following (smaller) ones
-    keep filling the remaining space, so pages do not end half empty.  Every
-    page is centred in the available area.
+    keep filling the remaining space, so pages do not end half empty.  With
+    ``rotate`` a sticker may be turned 90 degrees when it only fits that way.
+    Every page is centred in the available area.
 
-    Returns pages of ``(index, x, y, width, height)``; indices refer to
-    ``sizes`` and keep their relative order within a page.
+    Returns pages of ``(index, x, y, width, height, rotated)``; indices refer
+    to ``sizes`` and keep their relative order within a page.
     """
     avail_w, avail_h = float(avail_w), float(avail_h)
     gap_x, gap_y = max(0.0, float(gap_x)), max(0.0, float(gap_y))
@@ -318,7 +320,9 @@ def pack_pages(sizes, avail_w, avail_h, gap_x=0.0, gap_y=0.0, columns=0):
     for width, height in sizes:
         if width <= 0 or height <= 0:
             raise ValueError("A sticker has no size")
-        if width > avail_w or height > avail_h:
+        fits = width <= avail_w and height <= avail_h
+        fits_turned = rotate and height <= avail_w and width <= avail_h
+        if not (fits or fits_turned):
             raise ValueError(
                 "A sticker is larger than the page area. Reduce the page "
                 "margin, the sticker, or use a larger page."
@@ -334,50 +338,101 @@ def pack_pages(sizes, avail_w, avail_h, gap_x=0.0, gap_y=0.0, columns=0):
         in_row = 0
         for index in remaining:
             width, height = sizes[index]
-            place_x, place_y = x, y
-            wrapped = bool(in_row) and (
-                (columns and in_row >= columns)
-                or x + width > avail_w + 1e-9
-            )
-            if wrapped:
-                place_x = 0.0
-                place_y = y + row_height + gap_y
-            if page and place_y + height > avail_h + 1e-9:
+            orientations = [(width, height, False)]
+            if rotate:
+                orientations.append((height, width, True))
+            chosen = None
+            for w, h, turned in orientations:
+                place_x, place_y = x, y
+                wrapped = bool(in_row) and (
+                    (columns and in_row >= columns)
+                    or x + w > avail_w + 1e-9
+                )
+                if wrapped:
+                    place_x = 0.0
+                    place_y = y + row_height + gap_y
+                if place_x + w > avail_w + 1e-9:
+                    continue
+                if place_y + h > avail_h + 1e-9:
+                    continue
+                chosen = (w, h, turned, place_x, place_y, wrapped)
+                break
+            if chosen is None:
                 deferred.append(index)
                 continue
+            w, h, turned, place_x, place_y, wrapped = chosen
             if wrapped:
                 y = place_y
                 x = 0.0
                 row_height = 0.0
                 in_row = 0
-            page.append((index, place_x, place_y, width, height))
-            x = place_x + width + gap_x
-            row_height = max(row_height, height)
+            page.append((index, place_x, place_y, w, h, turned))
+            x = place_x + w + gap_x
+            row_height = max(row_height, h)
             in_row += 1
         if not page:                       # nothing fit: place one anyway
             index = remaining[0]
             width, height = sizes[index]
-            page.append((index, 0.0, 0.0, width, height))
+            page.append((index, 0.0, 0.0, width, height, False))
             remaining = remaining[1:]
         else:
             remaining = deferred
 
-        used_w = max(px + pw for _, px, _, pw, _ in page)
-        used_h = max(py + ph for _, _, py, _, ph in page)
+        used_w = max(px + pw for _, px, _, pw, _, _ in page)
+        used_h = max(py + ph for _, _, py, _, ph, _ in page)
         offset_x = max(0.0, (avail_w - used_w) / 2.0)
         offset_y = max(0.0, (avail_h - used_h) / 2.0)
         pages.append([
-            (index, px + offset_x, py + offset_y, pw, ph)
-            for index, px, py, pw, ph in page
+            (index, px + offset_x, py + offset_y, pw, ph, turned)
+            for index, px, py, pw, ph, turned in page
         ])
     return pages
 
 
-def pack_layout(sizes, avail_w, avail_h, gap_x=0.0, gap_y=0.0, columns=0):
+def partition_by_area(sizes, parts):
+    """Split ``sizes`` (in order) into contiguous groups of similar area.
+
+    Minimises the largest group's total area, so pages end up evenly filled.
+    Returns lists of indices.
+    """
+    count = len(sizes)
+    parts = max(1, min(int(parts), count))
+    prefix = [0.0]
+    for width, height in sizes:
+        prefix.append(prefix[-1] + float(width) * float(height))
+
+    infinity = float("inf")
+    best = [[infinity] * (count + 1) for _ in range(parts + 1)]
+    cut = [[0] * (count + 1) for _ in range(parts + 1)]
+    best[0][0] = 0.0
+    for groups in range(1, parts + 1):
+        for end in range(groups, count + 1):
+            choice, choice_start = infinity, groups - 1
+            for start in range(groups - 1, end):
+                candidate = max(best[groups - 1][start],
+                                prefix[end] - prefix[start])
+                if candidate < choice:
+                    choice, choice_start = candidate, start
+            best[groups][end] = choice
+            cut[groups][end] = choice_start
+
+    result = []
+    end = count
+    for groups in range(parts, 0, -1):
+        start = cut[groups][end]
+        result.append(list(range(start, end)))
+        end = start
+    result.reverse()
+    return result
+
+
+def pack_layout(sizes, avail_w, avail_h, gap_x=0.0, gap_y=0.0, columns=0,
+                rotate=False):
     """Like :func:`pack_pages`, but only the positions per page."""
     return [
-        [(px, py, pw, ph) for _, px, py, pw, ph in page]
-        for page in pack_pages(sizes, avail_w, avail_h, gap_x, gap_y, columns)
+        [(px, py, pw, ph) for _, px, py, pw, ph, _ in page]
+        for page in pack_pages(sizes, avail_w, avail_h, gap_x, gap_y, columns,
+                               rotate)
     ]
 
 

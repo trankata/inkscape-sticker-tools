@@ -426,8 +426,13 @@ def write_sheet_files(svg, document_path, page_rects):
     return written
 
 
+def apply_transform(element, matrix):
+    """Apply ``matrix`` (document units) on top of the element's transform."""
+    element.transform = compose(matrix, element.transform)
+
+
 def translate(element, dx, dy):
     """Move an element by (dx, dy) in its parent's coordinate system."""
     if abs(dx) < 1e-9 and abs(dy) < 1e-9:
         return
-    element.transform = compose(Transform(translate=(dx, dy)), element.transform)
+    apply_transform(element, Transform(translate=(dx, dy)))

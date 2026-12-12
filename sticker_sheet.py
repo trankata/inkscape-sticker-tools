@@ -16,7 +16,7 @@ import sys
 from pathlib import Path
 
 import inkex
-from inkex import Layer
+from inkex import Layer, Transform
 
 HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
@@ -107,30 +107,49 @@ def sticker_units(sources, document_path):
     return units
 
 
-def balanced_layout(pages, sizes, area_w, area_h, gap_x, gap_y, wanted):
-    """Spread the stickers evenly over the same number of pages.
+def _placement(box, x, y, rotated):
+    """Put a sticker's bounding box at (x, y), optionally turned 90 degrees."""
+    left, top, right, bottom = box
+    base = Transform(translate=(-left, -top))
+    if not rotated:
+        return sx.compose(Transform(translate=(x, y)), base)
+    turned = sx.compose(Transform(rotate=(90,)), base)
+    corners = [
+        turned.apply_to_point(point)
+        for point in ((0, 0), (right - left, 0), (0, bottom - top),
+                      (right - left, bottom - top))
+    ]
+    return sx.compose(
+        Transform(translate=(x - min(p[0] for p in corners),
+                             y - min(p[1] for p in corners))),
+        turned)
 
-    Used when the last page would only carry a couple of stickers while the
-    previous ones are full: the same pages are kept, but every page gets a
-    similar share.  Returns None when an even share cannot be packed.
+
+def balanced_layout(pages, sizes, area_w, area_h, gap_x, gap_y, wanted, rotate):
+    """Spread the stickers over ``pages`` pages with similar total area.
+
+    Tried from the fewest pages up, so the result uses no more pages than the
+    greedy packing and no page ends up nearly empty.  Returns None when an even
+    share cannot be packed.
     """
-    count = len(sizes)
-    if pages < 2 or count < pages:
+    if pages < 2:
         return None
-    base, extra = divmod(count, pages)
-    layout = []
-    start = 0
-    for index in range(pages):
-        share = base + (1 if index < extra else 0)
-        chunk = list(range(start, start + share))
-        start += share
-        packed = core.pack_pages([sizes[i] for i in chunk], area_w, area_h,
-                                 gap_x=gap_x, gap_y=gap_y, columns=wanted)
-        if len(packed) != 1:
-            return None
-        layout.append([(chunk[position], x, y, w, h)
-                       for position, (_, x, y, w, h) in enumerate(packed[0])])
-    return layout
+    for parts in range(2, pages + 1):
+        groups = core.partition_by_area(sizes, parts)
+        layout = []
+        for group in groups:
+            packed = core.pack_pages([sizes[i] for i in group], area_w, area_h,
+                                     gap_x=gap_x, gap_y=gap_y, columns=wanted,
+                                     rotate=rotate)
+            if len(packed) != 1:
+                layout = None
+                break
+            layout.append([(group[position], x, y, w, h, turned)
+                           for position, (_, x, y, w, h, turned)
+                           in enumerate(packed[0])])
+        if layout is not None:
+            return layout
+    return None
 
 
 class StickerSheet(inkex.EffectExtension):
@@ -142,6 +161,7 @@ class StickerSheet(inkex.EffectExtension):
         pars.add_argument("--margin", type=float, default=8.0)
         pars.add_argument("--page", type=int, default=1)
         pars.add_argument("--page_flow", default="beside")
+        pars.add_argument("--rotate", type=inkex.Boolean, default=True)
 
     def effect(self):
         sources = sheet_sources(self.svg)
@@ -180,9 +200,12 @@ class StickerSheet(inkex.EffectExtension):
         columns = int(self.options.columns)
         wanted = columns if columns > 0 else (kinds if kinds > 1 else 0)
 
+        rotate = bool(self.options.rotate)
+
         def pack(limit):
             return core.pack_pages(sizes, area_w, area_h,
-                                   gap_x=gap_x, gap_y=gap_y, columns=limit)
+                                   gap_x=gap_x, gap_y=gap_y, columns=limit,
+                                   rotate=rotate)
 
         try:
             try:
@@ -195,10 +218,10 @@ class StickerSheet(inkex.EffectExtension):
             raise inkex.AbortExtension(str(exc))
 
         pages = len(layout)
-        if pages > 1 and len(layout[-1]) < 0.35 * (total / pages):
+        if pages > 1 and total <= 150:
             even = balanced_layout(pages, sizes, area_w, area_h,
-                                   gap_x, gap_y, wanted)
-            if even is not None:
+                                   gap_x, gap_y, wanted, rotate)
+            if even is not None and len(even) <= pages:
                 layout = even
         start_page = max(1, int(self.options.page))
         first_index = start_page - 1
@@ -229,28 +252,31 @@ class StickerSheet(inkex.EffectExtension):
         cell_origins = [None] * total
         for page_offset, group in enumerate(layout):
             left, top, _width, _height = self._page_rect(first_index + page_offset)
-            for index, px, py, _w, _h in group:
-                cell_origins[index] = (left + margin + px, top + margin + py)
+            for index, px, py, _w, _h, turned in group:
+                cell_origins[index] = (left + margin + px, top + margin + py,
+                                       turned)
+
+        initial = {}
+        for elements, _box in units:
+            for element in elements:
+                initial[element] = element.transform
 
         for kind, (elements, box) in enumerate(units):
             for element in elements:
                 element.attrib.pop(STICKER_ATTR, None)
-            left, top, right, bottom = box
             cells = list(range(kind, total, kinds))
-            first = cells[0]
-            first_x, first_y = cell_origins[first]
-            dx = first_x - left
-            dy = first_y - top
-            for element in elements:
-                sx.translate(element, dx, dy)
-            for cell in cells[1:]:
-                target_x, target_y = cell_origins[cell]
-                step_x = target_x - first_x
-                step_y = target_y - first_y
-                for element in elements:
-                    duplicate = element.duplicate()
-                    duplicate.attrib.pop(STICKER_ATTR, None)
-                    sx.translate(duplicate, step_x, step_y)
+            for cell in cells:
+                x, y, turned = cell_origins[cell]
+                matrix = _placement(box, x, y, turned)
+                if cell == cells[0]:
+                    for element in elements:
+                        element.transform = sx.compose(matrix, initial[element])
+                else:
+                    for element in elements:
+                        duplicate = element.duplicate()
+                        duplicate.attrib.pop(STICKER_ATTR, None)
+                        duplicate.transform = sx.compose(matrix,
+                                                         initial[element])
 
         self._write_sheet_files(document_path, total)
 

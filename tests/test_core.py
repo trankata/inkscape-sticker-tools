@@ -230,6 +230,24 @@ class PackTests(unittest.TestCase):
         self.assertEqual([index for index, *_ in first], [0, 1, 2, 3, 4, 5, 7])
         self.assertEqual([index for index, *_ in pages[1]], [6])
 
+    def test_rotation_is_used_only_when_needed(self):
+        pages = core.pack_pages([(120.0, 40.0)], 50.0, 200.0, rotate=True)
+        index, x, y, width, height, turned = pages[0][0]
+        self.assertTrue(turned)
+        self.assertAlmostEqual(width, 40.0)
+        self.assertAlmostEqual(height, 120.0)
+        with self.assertRaises(ValueError):
+            core.pack_pages([(120.0, 40.0)], 50.0, 200.0, rotate=False)
+        pages = core.pack_pages([(40.0, 40.0)], 100.0, 100.0, rotate=True)
+        self.assertFalse(pages[0][0][5])
+
+    def test_partition_by_area_splits_evenly(self):
+        sizes = [(10.0, 10.0)] * 4
+        groups = core.partition_by_area(sizes, 2)
+        self.assertEqual([len(group) for group in groups], [2, 2])
+        groups = core.partition_by_area([(10.0, 10.0)] * 3, 2)
+        self.assertEqual([len(group) for group in groups], [1, 2])
+
     def test_pages_are_centred(self):
         pages = core.pack_layout([(40.0, 40.0)], 200.0, 100.0)
         px, py, _, _ = pages[0][0]
