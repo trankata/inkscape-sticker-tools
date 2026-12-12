@@ -184,7 +184,13 @@ def _clip_reference(element):
 
 def _alpha_box(image, document_path, threshold=128):
     """Box of the non-transparent pixels, in document units, or None."""
-    key = (image_href(image), str(document_path))
+    # the box is in document units, so it depends on where the image sits
+    key = (
+        image_href(image), str(document_path), image.get("transform") or "",
+        image.get("x") or "", image.get("y") or "",
+        image.get("width") or "", image.get("height") or "",
+        image.get("preserveAspectRatio") or "",
+    )
     if key in _visible_cache:
         return _visible_cache[key]
     box = None

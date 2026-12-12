@@ -408,6 +408,35 @@ class ExtensionCase(unittest.TestCase):
             left, top, right, bottom = self.bbox(element)
             self.assertGreater(top, 297.0)
 
+    def test_sheet_keeps_touching_stickers_apart(self):
+        # the two outlines touch: the traced markers must keep them separate
+        svg = svg_document(
+            '<g inkscape:groupmode="layer" inkscape:label="Art">'
+            '<image id="img1" x="20" y="30" width="40" height="40" '
+            'xlink:href="blob.png"/>'
+            '<image id="img2" x="53" y="30" width="40" height="40" '
+            'xlink:href="blob.png"/></g>'
+        )
+        traced = self.load(
+            self.run_extension(
+                "sticker_trace.py",
+                ["--id=img1", "--id=img2", "--cut_offset=1"], svg))
+        markers = {el.get("data-sticker") for el in traced.xpath(".//svg:image")}
+        self.assertEqual(len(markers), 2)
+        self.assertNotIn(None, markers)
+        for index, path in enumerate(self.cut_paths(traced), start=1):
+            path.set("id", f"cut{index}")
+        out = self.load(self.run_extension(
+            "sticker_sheet.py",
+            ["--id=img1", "--id=img2", "--id=cut1", "--id=cut2",
+             "--copies=1", "--gap_x=1", "--gap_y=1", "--margin=10"],
+            traced.tostring().decode("utf-8")))
+        cuts = sorted(self.cut_paths(out), key=lambda el: self.bbox(el)[0])
+        self.assertEqual(len(cuts), 2)
+        # separate stickers are placed with the requested gap
+        self.assertAlmostEqual(self.bbox(cuts[1])[0] - self.bbox(cuts[0])[2],
+                               1.0, delta=0.05)
+
     def test_sheet_spreads_many_copies_over_pages(self):
         out = self.load(
             self.run_extension(

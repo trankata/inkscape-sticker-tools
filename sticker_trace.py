@@ -28,6 +28,7 @@ import sticker_core as core
 import sticker_inkex as sx
 
 CUT_COLOR = "#ff0000"
+STICKER_ATTR = "data-sticker"
 CUT_STYLE = (
     "fill:none;stroke:{color};stroke-width:{width:.4f};"
     "stroke-linejoin:round;stroke-linecap:round"
@@ -233,6 +234,8 @@ class StickerTrace(inkex.EffectExtension):
                 self._place_pieces(image, document_path, offsets, requests,
                                    cut_layer, cut_width)
                 continue
+            marker = self.svg.get_unique_id("sticker")
+            image.set(STICKER_ATTR, marker)
             mode, clip, paths = trace_contours(
                 image, self.svg, document_path,
                 self.options.threshold, self.options.tolerance, offsets)
@@ -243,6 +246,7 @@ class StickerTrace(inkex.EffectExtension):
                     continue
                 element = PathElement()
                 element.set("d", str(path))
+                element.set(STICKER_ATTR, marker)
                 if kind == "cut":
                     element.set(
                         "style", CUT_STYLE.format(color=CUT_COLOR, width=cut_width)
@@ -266,11 +270,13 @@ class StickerTrace(inkex.EffectExtension):
             inverse = Transform()
 
         for piece in pieces:
+            marker = self.svg.get_unique_id("sticker")
             for (kind, _offset, color), path in zip(requests, piece["paths"]):
                 if path is None:
                     continue
                 element = PathElement()
                 element.set("d", str(path))
+                element.set(STICKER_ATTR, marker)
                 if kind == "cut":
                     element.set(
                         "style", CUT_STYLE.format(color=CUT_COLOR, width=cut_width)
@@ -280,6 +286,7 @@ class StickerTrace(inkex.EffectExtension):
                     element.set("style", _style(color))
                     image.addprevious(element)
             art = _piece_image(piece)
+            art.set(STICKER_ATTR, marker)
             art.transform = sx.compose(inverse, piece["matrix"])
             image.addprevious(art)
         parent.remove(image)

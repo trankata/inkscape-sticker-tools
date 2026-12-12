@@ -67,22 +67,42 @@ def _unit_box(element, document_path):
     return sx.element_bbox(element, document_path)
 
 
+STICKER_ATTR = "data-sticker"
+
+
 def sticker_units(sources, document_path):
-    """Group the selection into stickers by overlapping bounding boxes.
+    """Group the selection into stickers.
+
+    Artwork traced by Sticker Tools carries a ``data-sticker`` marker on its
+    picture, printed background and cut contour, which keeps them together even
+    when their outlines touch.  Everything else is grouped by overlapping
+    bounding boxes.
 
     Returns ``[(elements, (left, top, right, bottom)), ...]`` ordered left to
     right, top to bottom.
     """
-    boxes = [_unit_box(el, document_path) for el in sources]
-    known = [(box, element) for box, element in zip(boxes, sources) if box]
-    if not known:
-        return []
-    groups = core.cluster_boxes([box for box, _ in known])
+    marked = {}
+    plain = []
+    for element in sources:
+        marker = element.get(STICKER_ATTR)
+        if marker:
+            marked.setdefault(marker, []).append(element)
+        else:
+            plain.append(element)
+
     units = []
-    for indices in groups:
+    for elements in marked.values():
+        boxes = [box for box in (_unit_box(el, document_path) for el in elements)
+                 if box]
+        if boxes:
+            units.append((elements, _union(boxes)))
+
+    boxes = [_unit_box(el, document_path) for el in plain]
+    known = [(box, element) for box, element in zip(boxes, plain) if box]
+    for indices in core.cluster_boxes([box for box, _ in known]):
         elements = [known[index][1] for index in indices]
-        box = _union([known[index][0] for index in indices])
-        units.append((elements, box))
+        units.append((elements, _union([known[index][0] for index in indices])))
+
     units.sort(key=lambda unit: (round(unit[1][1], 6), round(unit[1][0], 6)))
     return units
 
@@ -173,6 +193,8 @@ class StickerSheet(inkex.EffectExtension):
         assert len(cell_origins) == total
 
         for kind, (elements, box) in enumerate(units):
+            for element in elements:
+                element.attrib.pop(STICKER_ATTR, None)
             left, top, right, bottom = box
             cells = list(range(kind, total, kinds))
             first = cells[0]
@@ -187,6 +209,7 @@ class StickerSheet(inkex.EffectExtension):
                 step_y = target_y - first_y
                 for element in elements:
                     duplicate = element.duplicate()
+                    duplicate.attrib.pop(STICKER_ATTR, None)
                     sx.translate(duplicate, step_x, step_y)
 
         self._write_sheet_files(document_path, total)
@@ -218,11 +241,7 @@ class StickerSheet(inkex.EffectExtension):
         except OSError as exc:
             inkex.errormsg(f"Could not write the per-page files: {exc}")
             return
-        names = ", ".join(path.name for path in written)
-        inkex.errormsg(
-            f"{total} stickers on {len(rects)} pages. "
-            f"Cut-ready files: {names}"
-        )
+        _ = written  # the files appear next to the document
 
 
 if __name__ == "__main__":
