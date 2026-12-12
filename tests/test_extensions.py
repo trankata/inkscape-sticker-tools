@@ -73,6 +73,37 @@ def write_photo(path, size=(200, 200)):
     image.save(path, "JPEG", quality=95)
 
 
+class ExtensionFilesCase(unittest.TestCase):
+    """The .inx files must be loadable by Inkscape or it ignores them."""
+
+    def test_inx_files_are_valid(self):
+        from lxml import etree
+        files = sorted(ROOT.glob("*.inx"))
+        self.assertGreaterEqual(len(files), 3)
+        for path in files:
+            root = etree.parse(str(path)).getroot()
+            self.assertEqual(
+                root.tag, "{http://www.inkscape.org/namespace/inkscape/extension}"
+                            "inkscape-extension", path.name)
+            def child_text(parent, name):
+                for child in parent:
+                    if etree.QName(child).localname == name:
+                        return (child.text or "").strip()
+                return ""
+
+            self.assertTrue(child_text(root, "name"), path.name)
+            self.assertTrue(child_text(root, "id"), path.name)
+            script = None
+            for child in root:
+                if etree.QName(child).localname == "script":
+                    script = child
+            self.assertIsNotNone(script, path.name)
+            command = child_text(script, "command")
+            self.assertTrue(command, path.name)
+            self.assertTrue((ROOT / command.strip()).exists(),
+                            f"{path.name}: missing script {command}")
+
+
 @unittest.skipUnless(HAVE_INKEX, "Inkscape's inkex is not available")
 class ExtensionCase(unittest.TestCase):
     def setUp(self):
