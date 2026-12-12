@@ -44,9 +44,12 @@ def selected_images(svg):
 
 
 def trace_contours(image, svg, document_path, threshold, tolerance, offsets_mm):
-    """One path per offset in ``offsets_mm``, in document user units.
+    """Trace the artwork once per offset in ``offsets_mm``.
 
-    Offset 0 follows the alpha edge exactly; larger values grow outwards.
+    Returns ``(mode, clip, paths)``: how the artwork was found ("alpha" or
+    "colour"), a path in the image element's own user space to clip the image
+    with (only for opaque artwork, where the plain background was removed),
+    and one document-space path per offset.
     """
     im = sx.load_image(image, document_path)
     mode, mask = core.image_mask(im, threshold, tolerance)
@@ -58,36 +61,53 @@ def trace_contours(image, svg, document_path, threshold, tolerance, offsets_mm):
         raise inkex.AbortExtension(
             "No artwork found: the whole image looks like background"
         )
-    if mode == "colour" and float(mask.mean()) > 0.999:
-        inkex.errormsg(
-            "Warning: the whole image looks like artwork, so the background "
-            "was not recognised. Raise the background tolerance, or use a "
-            "transparent PNG."
-        )
-    mask = core.fill_internal_holes(mask)
 
-    placement = sx.image_to_document(image, im.size)
+    element_matrix = sx.image_matrix(image, im.size)
+    to_document = image.composed_transform()
+    placement = sx.compose(to_document, element_matrix)
     scale_x = math.hypot(placement.a, placement.b)
     scale_y = math.hypot(placement.c, placement.d)
     scale = (scale_x + scale_y) / 2.0 or 1.0
-    per_mm = sx.uu_per_mm(svg) / scale
-    masks = core.offset_masks(mask, [offset * per_mm for offset in offsets_mm])
+    per_mm = sx.uu_per_mm(svg) / scale          # image pixels per millimetre
 
-    paths = []
+    if mode == "colour":
+        # A photographed/JPEG background leaves pixel noise on the edge; even
+        # it out over ~0.35 mm so the cut line stays clean.
+        mask = core.smooth_mask(mask, min(4.0, max(0.5, 0.35 * per_mm)))
+        if float(mask.mean()) > 0.999:
+            inkex.errormsg(
+                "Warning: the whole image looks like artwork, so the "
+                "background was not recognised. Raise the background "
+                "tolerance, or use a transparent PNG."
+            )
+    mask = core.fill_internal_holes(mask)
+
+    # Opaque artwork: also trace the bare silhouette so the background can be
+    # clipped away from the printed picture itself.
+    traced = ([0.0] + list(offsets_mm)) if mode == "colour" else list(offsets_mm)
+    masks = core.offset_masks(mask, [offset * per_mm for offset in traced])
+
+    element_paths = []
     for offset_mask, origin_x, origin_y in masks:
         if not offset_mask.any():
-            paths.append(None)
+            element_paths.append(None)
             continue
         data, potrace_transform = core.trace_mask(offset_mask)
         path = Path(data)
         if potrace_transform:
             path = path.transform(Transform(potrace_transform))
-        # mask pixels -> image pixels -> document units
+        # mask pixels -> image pixels -> the image element's user space
         path = path.transform(
-            sx.compose(placement, Transform(translate=(origin_x, origin_y)))
+            sx.compose(element_matrix, Transform(translate=(origin_x, origin_y)))
         )
-        paths.append(path)
-    return paths
+        element_paths.append(path)
+
+    clip = element_paths.pop(0) if mode == "colour" else None
+    paths = [
+        None if path is None else path.transform(to_document)
+        for path in element_paths
+    ]
+    return mode, clip, paths
 
 
 def _style(color):
@@ -140,7 +160,7 @@ class StickerTrace(inkex.EffectExtension):
         cut_width = sx.uu_per_mm(self.svg) * 0.25
 
         for image in images:
-            paths = trace_contours(
+            mode, clip, paths = trace_contours(
                 image,
                 self.svg,
                 sx.document_path(self),
@@ -148,6 +168,9 @@ class StickerTrace(inkex.EffectExtension):
                 self.options.tolerance,
                 [offset for _, offset, _ in requests],
             )
+            if clip is not None:
+                # let the artwork print without its opaque background
+                sx.clip_to_path(image, str(clip))
             for (kind, _offset, color), path in zip(requests, paths):
                 if path is None:
                     continue

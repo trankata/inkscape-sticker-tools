@@ -254,6 +254,19 @@ def mark_layer(svg):
     return _ensure_layer(svg, "Mark")
 
 
+def clip_to_path(element, path_data):
+    """Restrict ``element`` to ``path_data``, given in its own user space."""
+    svg = element.root
+    clip = inkex.ClipPath()
+    clip.set_id(svg.get_unique_id("sticker-clip"))
+    path = inkex.PathElement()
+    path.set("d", path_data)
+    clip.append(path)
+    svg.defs.append(clip)
+    element.set("clip-path", f"url(#{clip.get_id()})")
+    return clip
+
+
 def translate(element, dx, dy):
     """Move an element by (dx, dy) in its parent's coordinate system."""
     if abs(dx) < 1e-9 and abs(dy) < 1e-9:

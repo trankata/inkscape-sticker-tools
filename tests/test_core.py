@@ -104,6 +104,24 @@ class BackgroundTests(unittest.TestCase):
         self.assertEqual(int(mask.sum()), 16)
 
 
+class SmoothTests(unittest.TestCase):
+    def test_single_pixel_noise_disappears(self):
+        mask = np.zeros((20, 20), dtype=bool)
+        mask[5:15, 5:15] = True
+        mask[4, 10] = True          # spike on the edge
+        mask[10, 4] = True
+        smooth = core.smooth_mask(mask, 1.5)
+        self.assertFalse(smooth[4, 10])
+        self.assertFalse(smooth[10, 4])
+        self.assertTrue(smooth[10, 10])
+        self.assertGreater(int(smooth.sum()), 50)
+
+    def test_zero_sigma_keeps_the_mask(self):
+        mask = np.zeros((5, 5), dtype=bool)
+        mask[2, 2] = True
+        self.assertTrue(np.array_equal(core.smooth_mask(mask, 0), mask))
+
+
 class ClusterTests(unittest.TestCase):
     def test_overlapping_boxes_join(self):
         boxes = [(0, 0, 10, 10), (5, 5, 15, 15), (30, 0, 40, 10)]

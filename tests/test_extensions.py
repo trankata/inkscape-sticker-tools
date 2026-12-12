@@ -123,6 +123,7 @@ class ExtensionCase(unittest.TestCase):
         out = self.load(
             self.run_extension("sticker_trace.py", ["--id=img1", "--cut_offset=0"], svg)
         )
+        self.assertIsNone(out.xpath(".//svg:image")[0].get("clip-path"))
         paths = self.cut_paths(out)
         self.assertEqual(len(paths), 1)
         self.assertIn("stroke:#ff0000", paths[0].get("style"))
@@ -241,6 +242,21 @@ class ExtensionCase(unittest.TestCase):
         self.assertAlmostEqual(top, 50.0, delta=1.0)
         self.assertAlmostEqual(right, 100.0, delta=1.0)
         self.assertAlmostEqual(bottom, 110.0, delta=1.0)
+
+        # the opaque background is clipped away from the printed picture
+        image = out.xpath(".//svg:image")[0]
+        clip_ref = image.get("clip-path")
+        self.assertTrue(clip_ref and clip_ref.startswith("url(#"), clip_ref)
+        clip = out.getElementById(clip_ref[5:-1])
+        self.assertIsNotNone(clip, "missing clipPath")
+        clip_path = clip[0]
+        probe = inkex.PathElement()
+        probe.set("d", str(clip_path.path.transform(image.composed_transform())))
+        out.append(probe)
+        probe_box = self.bbox(probe)
+        probe.getparent().remove(probe)
+        self.assertAlmostEqual(probe_box[0], 40.0, delta=1.0)
+        self.assertAlmostEqual(probe_box[2], 100.0, delta=1.0)
 
     def test_trace_needs_at_least_one_offset(self):
         svg = svg_document(

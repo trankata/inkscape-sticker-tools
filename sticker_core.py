@@ -84,6 +84,16 @@ def image_mask(image, threshold=128, tolerance=16.0):
     return "colour", colour_mask(image, tolerance)
 
 
+def smooth_mask(mask, sigma_px):
+    """Even out pixel noise along the mask edge (blur and re-threshold)."""
+    sigma_px = float(sigma_px)
+    mask = np.asarray(mask, dtype=bool)
+    if sigma_px <= 0:
+        return mask
+    blurred = ndimage.gaussian_filter(mask.astype(float), sigma_px)
+    return blurred >= 0.5
+
+
 def fill_internal_holes(mask):
     """Fill transparent holes so that only the outer silhouette is kept."""
     return ndimage.binary_fill_holes(mask)

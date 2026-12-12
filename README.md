@@ -60,7 +60,10 @@ An opaque image is handled automatically: the background colour is taken from
 the image border, everything close to it that is connected to the border is
 removed, and light areas *enclosed* by the artwork stay part of the sticker
 (so a white eye in a character is not cut out). Raise the *background
-tolerance* when scanning a JPG with compression noise around the edge.
+tolerance* when scanning a JPG with compression noise around the edge; the
+edge is also smoothed over about 0.35 mm so JPEG noise does not become a
+ragged cut line. With opaque artwork the background is clipped away from the
+printed picture as well, so the printed background colour shows around it.
 
 The cut line and the printed background share one silhouette: the outer edge
 of the artwork with transparent holes filled. Rotated, scaled and skewed images are traced in
@@ -105,6 +108,9 @@ never touches.
 
 - Background removal expects a plain, fairly uniform background (white or one
   colour). Photos with busy backgrounds are not supported.
+- On low-resolution opaque artwork the anti-aliased edge (blended with the old
+  background) stays part of the picture and can print as a faint light rim
+  just inside the cut line. High-resolution artwork does not show it.
 - One sheet per page; for more copies, repeat on a second document or use a
   bigger page.
 - `potrace` must be installed.

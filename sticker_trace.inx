@@ -4,7 +4,8 @@
   <id>org.trankata.sticker.trace</id>
 
   <param name="help" type="description">Red contour in “Cut” = cutting line; printed background = colour under the art.
-Transparent PNGs are traced by alpha; JPG / white background is removed automatically.</param>
+Transparent PNGs are traced by alpha; for JPG / white background the background is
+removed automatically and also clipped away from the printed picture.</param>
 
   <param name="threshold" type="int" min="1" max="255" gui-text="Alpha threshold">128</param>
   <param name="tolerance" type="int" min="0" max="100"
