@@ -152,6 +152,18 @@ def offset_masks(mask, radii):
     return [(distance <= radius, -pad, -pad) for radius in radii]
 
 
+def label_islands(mask, min_area=16):
+    """Split a mask into separate shapes (touching pixels stay together)."""
+    mask = np.asarray(mask, dtype=bool)
+    labels, count = ndimage.label(mask, structure=np.ones((3, 3), dtype=int))
+    islands = []
+    for index in range(1, count + 1):
+        region = labels == index
+        if int(region.sum()) >= int(min_area):
+            islands.append(region)
+    return islands
+
+
 def trace_mask(mask, turdsize=2):
     """Trace a boolean mask with potrace.
 

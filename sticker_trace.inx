@@ -5,11 +5,15 @@
 
   <param name="help" type="description">Red contour in “Cut” = cutting line; printed background = colour under the art.
 Transparent PNGs are traced by alpha; for JPG / white background the background is
-removed automatically and also clipped away from the printed picture.</param>
+removed automatically.
+“Split into separate stickers” turns one picture holding several designs into one
+sticker per design, each with its own art, printed background and cut contour.</param>
 
   <param name="threshold" type="int" min="1" max="255" gui-text="Alpha threshold">128</param>
   <param name="tolerance" type="int" min="0" max="100"
          gui-text="Background tolerance (opaque images)">16</param>
+  <param name="separate" type="bool"
+         gui-text="Split into separate stickers">false</param>
 
   <param name="cut" type="bool" gui-text="Cut contour (red, in Cut layer)">true</param>
   <param name="cut_offset" type="float" min="0" max="20" precision="2"

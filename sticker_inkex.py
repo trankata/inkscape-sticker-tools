@@ -46,6 +46,20 @@ def document_path(extension):
     return value or None
 
 
+def invert(matrix):
+    """Inverse of an affine inkex Transform."""
+    a, b, c, d, e, f = matrix.a, matrix.b, matrix.c, matrix.d, matrix.e, matrix.f
+    determinant = a * d - b * c
+    if abs(determinant) < 1e-12:
+        raise ValueError("cannot invert a degenerate transform")
+    return Transform((
+        d / determinant, -b / determinant,
+        -c / determinant, a / determinant,
+        (c * f - d * e) / determinant,
+        (b * e - a * f) / determinant,
+    ))
+
+
 def uu_per_mm(svg):
     """Document user units in one millimetre."""
     return float(svg.unittouu("1mm"))

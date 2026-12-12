@@ -48,6 +48,7 @@ Restart Inkscape. Everything lands in
 |---|---|
 | Alpha threshold | Alpha value (0–255) that counts as “ink”. 128 is a good default. |
 | Background tolerance | For opaque images (JPG, or a background baked into the PNG): how far a pixel may differ from the border colour and still count as background. 0–100, default 16. |
+| Split into separate stickers | One picture holding several designs (a sheet of characters, for example) becomes one sticker per design, each with its own artwork, printed background and cut contour. |
 | Cut contour | Draw (or skip) the red cutting path in the `Cut` layer. |
 | Cut offset (mm) | Distance from the artwork edge to the cut line. Default 1 mm; `0` cuts exactly on the edge. |
 | Printed background | A coloured shape under the image: printed, never cut. |
@@ -55,6 +56,11 @@ Restart Inkscape. Everything lands in
 | Background colour | Fill of that printed shape — this is how you colour the border. |
 
 So for a 3 mm coloured border: **cut offset 1 mm**, **background offset 4 mm**.
+
+With **Split into separate stickers** every separate shape of the picture is
+cut out: the artwork is cropped to that shape with everything else made
+transparent, and it gets its own red contour and printed background. The
+original image is replaced by the stickers (undo brings it back).
 
 **Transparent or not?** Transparent PNG/WebP is traced by its alpha channel.
 An opaque image is handled automatically: the background colour is taken from

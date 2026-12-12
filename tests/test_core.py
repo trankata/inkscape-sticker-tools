@@ -136,6 +136,29 @@ class UniformityTests(unittest.TestCase):
         self.assertLess(core.background_uniformity(img), 0.9)
 
 
+class IslandTests(unittest.TestCase):
+    def test_islands_are_separated(self):
+        mask = np.zeros((30, 60), dtype=bool)
+        mask[5:15, 5:15] = True
+        mask[5:15, 40:55] = True
+        islands = core.label_islands(mask)
+        self.assertEqual(len(islands), 2)
+        self.assertEqual(int(islands[0].sum()), 100)
+        self.assertEqual(int(islands[1].sum()), 150)
+
+    def test_tiny_specks_are_ignored(self):
+        mask = np.zeros((30, 30), dtype=bool)
+        mask[5:15, 5:15] = True
+        mask[20, 20] = True
+        self.assertEqual(len(core.label_islands(mask, min_area=16)), 1)
+
+    def test_components_that_touch_stay_together(self):
+        mask = np.zeros((20, 20), dtype=bool)
+        mask[5:10, 5:10] = True
+        mask[9:14, 9:14] = True
+        self.assertEqual(len(core.label_islands(mask)), 1)
+
+
 class CapacityTests(unittest.TestCase):
     def test_capacity_counts_columns_and_rows(self):
         cols, rows, total = core.grid_capacity(40.0, 40.0, 190.0, 277.0, 4.0, 4.0)

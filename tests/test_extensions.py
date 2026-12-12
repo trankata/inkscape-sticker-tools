@@ -258,6 +258,41 @@ class ExtensionCase(unittest.TestCase):
         self.assertAlmostEqual(probe_box[0], 40.0, delta=1.0)
         self.assertAlmostEqual(probe_box[2], 100.0, delta=1.0)
 
+    def test_trace_splits_a_sheet_of_stickers(self):
+        sheet = Image.new("RGB", (400, 200), "white")
+        draw = ImageDraw.Draw(sheet)
+        draw.ellipse([20, 20, 120, 120], fill=(220, 80, 40))
+        draw.rectangle([160, 40, 250, 150], fill=(40, 120, 200))
+        draw.ellipse([290, 50, 380, 140], fill=(60, 170, 90))
+        sheet.save(self.tmp / "sheet.jpg", quality=88)
+        svg = svg_document(
+            '<g inkscape:groupmode="layer" inkscape:label="Art">'
+            '<image id="img1" x="20" y="30" width="80" height="40" '
+            'xlink:href="sheet.jpg"/></g>'
+        )
+        out = self.load(
+            self.run_extension(
+                "sticker_trace.py",
+                ["--id=img1", "--separate=true", "--cut_offset=1",
+                 "--bg=true", "--bg_offset=2", "--bg_color=#ffd54a"],
+                svg,
+            )
+        )
+        self.assertEqual(len(out.xpath(".//svg:image")), 3)
+        self.assertEqual(len(self.cut_paths(out)), 3)
+        backgrounds = [
+            path for path in out.xpath(".//svg:path")
+            if "fill:#ffd54a" in (path.get("style") or "")
+        ]
+        self.assertEqual(len(backgrounds), 3)
+        boxes = sorted(self.bbox(image) for image in out.xpath(".//svg:image"))
+        # three shapes side by side: 100 px, 90 px and 90 px wide at 0.2 mm/px,
+        # with a pixel of tracing slack on every side
+        widths = [box[2] - box[0] for box in boxes]
+        for width, expected in zip(widths, (20.0, 18.0, 18.0)):
+            self.assertAlmostEqual(width, expected, delta=1.5)
+        self.assertLess(boxes[0][2], boxes[1][0])   # still in the right order
+
     def test_trace_needs_at_least_one_offset(self):
         svg = svg_document(
             '<image id="img1" x="20" y="30" width="10" height="10" '

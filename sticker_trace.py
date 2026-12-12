@@ -1,19 +1,24 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Trace the alpha outline of the selected images.
+"""Trace the outline of the selected images.
 
-Draws the cutting contour into a ``Cut`` layer and, optionally, printed
-background offsets (bleed) directly under each image.
+Draws the cutting contour into a ``Cut`` layer and, optionally, a printed
+background under the artwork.  A single image holding several separate
+pictures can be split into independent stickers.
 """
 
 from __future__ import annotations
 
+import base64
+import io
 import math
 import sys
 from pathlib import Path as FilePath
 
 import inkex
+import numpy as np
 from inkex import Path, PathElement, Transform
+from PIL import Image
 
 HERE = FilePath(__file__).resolve().parent
 if str(HERE) not in sys.path:
@@ -43,14 +48,8 @@ def selected_images(svg):
     return images
 
 
-def trace_contours(image, svg, document_path, threshold, tolerance, offsets_mm):
-    """Trace the artwork once per offset in ``offsets_mm``.
-
-    Returns ``(mode, clip, paths)``: how the artwork was found ("alpha" or
-    "colour"), a path in the image element's own user space to clip the image
-    with (only for opaque artwork, where the plain background was removed),
-    and one document-space path per offset.
-    """
+def _context(image, svg, document_path, threshold, tolerance):
+    """Load one image and work out its ink mask and placement."""
     im = sx.load_image(image, document_path)
     mode, mask = core.image_mask(im, threshold, tolerance)
     if not mask.any():
@@ -71,8 +70,7 @@ def trace_contours(image, svg, document_path, threshold, tolerance, offsets_mm):
     per_mm = sx.uu_per_mm(svg) / scale          # image pixels per millimetre
 
     if mode == "colour":
-        # A photographed/JPEG background leaves pixel noise on the edge; even
-        # it out over ~0.35 mm so the cut line stays clean.
+        # JPEG noise along the edge: even it out over ~0.35 mm.
         mask = core.smooth_mask(mask, min(4.0, max(0.5, 0.35 * per_mm)))
         if core.background_uniformity(im, tolerance) < 0.9:
             inkex.errormsg(
@@ -82,33 +80,104 @@ def trace_contours(image, svg, document_path, threshold, tolerance, offsets_mm):
                 "tolerance."
             )
     mask = core.fill_internal_holes(mask)
+    return {
+        "im": im,
+        "mode": mode,
+        "mask": mask,
+        "element_matrix": element_matrix,
+        "to_document": to_document,
+        "placement": placement,
+        "per_mm": per_mm,
+    }
 
-    # Opaque artwork: also trace the bare silhouette so the background can be
-    # clipped away from the printed picture itself.
-    traced = ([0.0] + list(offsets_mm)) if mode == "colour" else list(offsets_mm)
-    masks = core.offset_masks(mask, [offset * per_mm for offset in traced])
 
-    element_paths = []
-    for offset_mask, origin_x, origin_y in masks:
-        if not offset_mask.any():
-            element_paths.append(None)
-            continue
-        data, potrace_transform = core.trace_mask(offset_mask)
-        path = Path(data)
-        if potrace_transform:
-            path = path.transform(Transform(potrace_transform))
-        # mask pixels -> image pixels -> the image element's user space
-        path = path.transform(
-            sx.compose(element_matrix, Transform(translate=(origin_x, origin_y)))
-        )
-        element_paths.append(path)
+def _trace_one(ctx, mask, offset_mm):
+    """Trace one mask at one offset, in the image element's user space."""
+    grown, origin_x, origin_y = core.offset_masks(mask, [offset_mm * ctx["per_mm"]])[0]
+    if not grown.any():
+        return None
+    data, potrace_transform = core.trace_mask(grown)
+    path = Path(data)
+    if potrace_transform:
+        path = path.transform(Transform(potrace_transform))
+    # mask pixels -> image pixels -> the image element's user space
+    return path.transform(
+        sx.compose(ctx["element_matrix"], Transform(translate=(origin_x, origin_y)))
+    )
 
-    clip = element_paths.pop(0) if mode == "colour" else None
-    paths = [
-        None if path is None else path.transform(to_document)
-        for path in element_paths
-    ]
-    return mode, clip, paths
+
+def trace_contours(image, svg, document_path, threshold, tolerance, offsets_mm):
+    """One document-space path per offset, plus a clip path for opaque art.
+
+    Returns ``(mode, clip, paths)``.
+    """
+    ctx = _context(image, svg, document_path, threshold, tolerance)
+    clip = _trace_one(ctx, ctx["mask"], 0.0) if ctx["mode"] == "colour" else None
+    paths = [_trace_one(ctx, ctx["mask"], offset) for offset in offsets_mm]
+    return (
+        ctx["mode"],
+        clip,
+        [None if path is None else path.transform(ctx["to_document"])
+         for path in paths],
+    )
+
+
+def _crop_art(im, island, box):
+    """Cut one sticker out of the artwork, with everything else transparent."""
+    x0, y0, x1, y1 = box
+    crop = im.crop((x0, y0, x1, y1)).convert("RGBA")
+    piece = island[y0:y1, x0:x1]
+    alpha = np.asarray(crop.getchannel("A"), dtype=np.float32)
+    soft = core.ndimage.gaussian_filter(piece.astype(np.float32), 0.7)
+    alpha = np.clip(alpha * np.clip(soft, 0.0, 1.0), 0, 255).astype(np.uint8)
+    pixels = np.dstack([
+        np.asarray(crop)[..., :3].astype(np.uint8),
+        alpha,
+    ])
+    return Image.fromarray(pixels, "RGBA")
+
+
+def split_stickers(image, svg, document_path, threshold, tolerance, offsets_mm,
+                   min_area_ratio=0.0005):
+    """Split one image into independent stickers.
+
+    Returns ``[{"crop", "matrix", "paths", "box"}, ...]``: the artwork of every
+    sticker as its own image, the transform that puts it in the document, and
+    one document-space path per offset.
+    """
+    ctx = _context(image, svg, document_path, threshold, tolerance)
+    mask = ctx["mask"]
+    min_area = max(16, int(round(mask.size * min_area_ratio)))
+    pieces = []
+    for island in core.label_islands(mask, min_area):
+        island = core.fill_internal_holes(island)
+        ys, xs = np.nonzero(island)
+        box = (int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1)
+        paths = [_trace_one(ctx, island, offset) for offset in offsets_mm]
+        pieces.append({
+            "crop": _crop_art(ctx["im"], island, box),
+            "matrix": sx.compose(ctx["placement"],
+                                 Transform(translate=(box[0], box[1]))),
+            "paths": [None if path is None else path.transform(ctx["to_document"])
+                      for path in paths],
+            "box": box,
+        })
+    return pieces
+
+
+def _piece_image(piece):
+    buffer = io.BytesIO()
+    piece["crop"].save(buffer, format="PNG")
+    payload = base64.b64encode(buffer.getvalue()).decode("ascii")
+    width, height = piece["crop"].size
+    element = inkex.Image()
+    element.set("x", "0")
+    element.set("y", "0")
+    element.set("width", f"{width}")
+    element.set("height", f"{height}")
+    element.set("preserveAspectRatio", "none")
+    element.set(sx.XLINK_HREF, "data:image/png;base64," + payload)
+    return element
 
 
 def _style(color):
@@ -119,6 +188,7 @@ class StickerTrace(inkex.EffectExtension):
     def add_arguments(self, pars):
         pars.add_argument("--threshold", type=int, default=128)
         pars.add_argument("--tolerance", type=int, default=16)
+        pars.add_argument("--separate", type=inkex.Boolean, default=False)
         pars.add_argument("--cut", type=inkex.Boolean, default=True)
         pars.add_argument("--cut_offset", type=float, default=1.0)
         pars.add_argument("--bg", type=inkex.Boolean, default=False)
@@ -130,12 +200,11 @@ class StickerTrace(inkex.EffectExtension):
         images = selected_images(self.svg)
         if not images:
             raise inkex.AbortExtension(
-                "Select one or more transparent images (PNG/WebP) to trace"
+                "Select one or more images (PNG/WebP/JPG) to trace"
             )
 
         cut_enabled = bool(self.options.cut)
         cut_offset = max(0.0, float(self.options.cut_offset))
-
         printed = []
         if self.options.bg:
             printed.append((max(0.0, float(self.options.bg_offset)),
@@ -144,33 +213,30 @@ class StickerTrace(inkex.EffectExtension):
             raise inkex.AbortExtension(
                 "Nothing to draw: enable the cut contour or a printed background"
             )
-
-        if cut_enabled and printed:
-            outermost = max(offset for offset, _ in printed)
-            if outermost < cut_offset:
-                inkex.errormsg(
-                    "Warning: the printed background is narrower than the cut "
-                    "contour, so no printed border shows outside the cut line."
-                )
+        if cut_enabled and printed and printed[0][0] < cut_offset:
+            inkex.errormsg(
+                "Warning: the printed background is narrower than the cut "
+                "contour, so no printed border shows outside the cut line."
+            )
 
         requests = [("print", offset, color) for offset, color in printed]
         if cut_enabled:
             requests.append(("cut", cut_offset, None))
+        offsets = [offset for _, offset, _ in requests]
 
         cut_layer = sx.cut_layer(self.svg) if cut_enabled else None
         cut_width = sx.uu_per_mm(self.svg) * 0.25
+        document_path = sx.document_path(self)
 
         for image in images:
+            if self.options.separate:
+                self._place_pieces(image, document_path, offsets, requests,
+                                   cut_layer, cut_width)
+                continue
             mode, clip, paths = trace_contours(
-                image,
-                self.svg,
-                sx.document_path(self),
-                self.options.threshold,
-                self.options.tolerance,
-                [offset for _, offset, _ in requests],
-            )
+                image, self.svg, document_path,
+                self.options.threshold, self.options.tolerance, offsets)
             if clip is not None:
-                # let the artwork print without its opaque background
                 sx.clip_to_path(image, str(clip))
             for (kind, _offset, color), path in zip(requests, paths):
                 if path is None:
@@ -184,8 +250,39 @@ class StickerTrace(inkex.EffectExtension):
                     cut_layer.append(element)
                 else:
                     element.set("style", _style(color))
-                    # printed offset: directly under its artwork
                     image.addprevious(element)
+
+    def _place_pieces(self, image, document_path, offsets, requests, cut_layer,
+                      cut_width):
+        pieces = split_stickers(
+            image, self.svg, document_path,
+            self.options.threshold, self.options.tolerance, offsets)
+        if not pieces:
+            raise inkex.AbortExtension("No artwork to split into stickers")
+        parent = image.getparent()
+        try:
+            inverse = sx.invert(parent.composed_transform())
+        except ValueError:
+            inverse = Transform()
+
+        for piece in pieces:
+            for (kind, _offset, color), path in zip(requests, piece["paths"]):
+                if path is None:
+                    continue
+                element = PathElement()
+                element.set("d", str(path))
+                if kind == "cut":
+                    element.set(
+                        "style", CUT_STYLE.format(color=CUT_COLOR, width=cut_width)
+                    )
+                    cut_layer.append(element)
+                else:
+                    element.set("style", _style(color))
+                    image.addprevious(element)
+            art = _piece_image(piece)
+            art.transform = sx.compose(inverse, piece["matrix"])
+            image.addprevious(art)
+        parent.remove(image)
 
 
 if __name__ == "__main__":
