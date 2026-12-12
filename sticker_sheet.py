@@ -58,13 +58,22 @@ def _union(boxes):
     )
 
 
+def _unit_box(element, document_path):
+    """Where the sticker really is: images are measured by what prints."""
+    if isinstance(element, inkex.Image):
+        box = sx.image_visible_box(element, document_path)
+        if box:
+            return box
+    return sx.element_bbox(element, document_path)
+
+
 def sticker_units(sources, document_path):
     """Group the selection into stickers by overlapping bounding boxes.
 
     Returns ``[(elements, (left, top, right, bottom)), ...]`` ordered left to
     right, top to bottom.
     """
-    boxes = [sx.element_bbox(el, document_path) for el in sources]
+    boxes = [_unit_box(el, document_path) for el in sources]
     known = [(box, element) for box, element in zip(boxes, sources) if box]
     if not known:
         return []

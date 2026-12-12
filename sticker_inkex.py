@@ -10,10 +10,12 @@ from __future__ import annotations
 
 import base64
 import io
+import re
 import urllib.parse
 from pathlib import Path
 
 import inkex
+import numpy as np
 from inkex import Layer, Transform
 from PIL import Image
 
@@ -21,6 +23,7 @@ XLINK_HREF = "{http://www.w3.org/1999/xlink}href"
 SODIPODI_ABSREF = "{http://sodipodi.sourceforge.net/DTD/sodipodi-0.0.dtd}absref"
 
 _image_cache = {}
+_visible_cache = {}
 
 
 def compose(outer, inner):
@@ -171,6 +174,62 @@ def image_matrix(image, size):
 def image_to_document(image, size):
     """Matrix from image pixels to document user units."""
     return compose(image.composed_transform(), image_matrix(image, size))
+
+
+def _clip_reference(element):
+    value = (element.get("clip-path") or "") + " " + (element.get("style") or "")
+    match = re.search(r"url\(#([^)]+)\)", value)
+    return match.group(1) if match else None
+
+
+def _alpha_box(image, document_path, threshold=128):
+    """Box of the non-transparent pixels, in document units, or None."""
+    key = (image_href(image), str(document_path))
+    if key in _visible_cache:
+        return _visible_cache[key]
+    box = None
+    try:
+        with load_image(image, document_path) as im:
+            if "A" in im.getbands():
+                alpha = np.asarray(im.getchannel("A"))
+                if alpha.min() < 250:
+                    ys, xs = np.nonzero(alpha >= threshold)
+                    if len(xs):
+                        matrix = image_to_document(image, im.size)
+                        corners = [
+                            matrix.apply_to_point(point)
+                            for point in ((xs.min(), ys.min()), (xs.max() + 1, ys.min()),
+                                          (xs.min(), ys.max() + 1),
+                                          (xs.max() + 1, ys.max() + 1))
+                        ]
+                        xs_px = [point[0] for point in corners]
+                        ys_px = [point[1] for point in corners]
+                        box = (min(xs_px), min(ys_px), max(xs_px), max(ys_px))
+    except Exception:
+        box = None
+    _visible_cache[key] = box
+    return box
+
+
+def image_visible_box(image, document_path):
+    """Document-space box of what actually prints.
+
+    An image element's rectangle often carries transparent padding, and an
+    opaque image gets a clip path instead; both would otherwise inflate the
+    sticker and break the spacing.  Returns None when the whole rectangle
+    prints.
+    """
+    clip_id = _clip_reference(image)
+    if clip_id:
+        clip = image.root.getElementById(clip_id)
+        if clip is not None and len(clip):
+            try:
+                path = clip[0].path.transform(image.composed_transform())
+                box = path.bounding_box()
+                return (box.left, box.top, box.right, box.bottom)
+            except Exception:
+                pass
+    return _alpha_box(image, document_path)
 
 
 def _image_bbox(image, document_path):

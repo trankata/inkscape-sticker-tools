@@ -325,13 +325,12 @@ class ExtensionCase(unittest.TestCase):
                 self.sheet_document(),
             )
         )
-        images = out.xpath(".//svg:image")
-        self.assertEqual(len(images), 6)
-        self.assertEqual(len(self.cut_paths(out)), 6)
-        images.sort(key=lambda el: (self.bbox(el)[1], self.bbox(el)[0]))
+        self.assertEqual(len(out.xpath(".//svg:image")), 6)
+        cuts = sorted(self.cut_paths(out), key=lambda el: (self.bbox(el)[1], self.bbox(el)[0]))
+        self.assertEqual(len(cuts), 6)
         positions, _, _ = core.grid_layout(6, 40.0, 40.0, 190.0, 277.0,
                                            gap_x=4.0, gap_y=4.0, columns=3)
-        for element, (px, py) in zip(images, positions):
+        for element, (px, py) in zip(cuts, positions):
             left, top, right, bottom = self.bbox(element)
             self.assertAlmostEqual(left, 10.0 + px, delta=1e-6)
             self.assertAlmostEqual(top, 10.0 + py, delta=1e-6)
@@ -365,17 +364,14 @@ class ExtensionCase(unittest.TestCase):
         )
         self.assertEqual(len(out.xpath(".//svg:image")), 6)
         self.assertEqual(len(self.cut_paths(out)), 6)
-        expected = {
-            "blob.png": [(63.0, 84.5), (63.0, 128.5), (63.0, 172.5)],
-            "square.png": [(107.0, 84.5), (107.0, 128.5), (107.0, 172.5)],
-        }
         seen = {}
         for element in out.xpath(".//svg:image"):
-            href = element.get(sx.XLINK_HREF)
-            left, top, _, _ = self.bbox(element)
-            seen.setdefault(href, []).append((round(left, 3), round(top, 3)))
-        for href, places in expected.items():
-            self.assertEqual(sorted(seen[href]), places, href)
+            seen[element.get(sx.XLINK_HREF)] = seen.get(element.get(sx.XLINK_HREF), 0) + 1
+        self.assertEqual(seen, {"blob.png": 3, "square.png": 3})
+        places = sorted((round(self.bbox(el)[0], 3), round(self.bbox(el)[1], 3))
+                        for el in self.cut_paths(out))
+        self.assertEqual(places, [(63.0, 84.5), (63.0, 128.5), (63.0, 172.5),
+                                  (107.0, 84.5), (107.0, 128.5), (107.0, 172.5)])
 
     def test_sheet_fills_following_pages_and_writes_cut_files(self):
         out = self.load(
@@ -452,7 +448,7 @@ class ExtensionCase(unittest.TestCase):
                 svg,
             )
         )
-        boxes = sorted((self.bbox(el) for el in out.xpath(".//svg:image")),
+        boxes = sorted((self.bbox(el) for el in self.cut_paths(out)),
                        key=lambda box: (round(box[1], 3), round(box[0], 3)))
         row = [box for box in boxes if abs(box[1] - boxes[0][1]) < 0.01]
         self.assertEqual(len(row), 4)
