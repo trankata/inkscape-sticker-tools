@@ -49,10 +49,10 @@ def selected_images(svg):
     return images
 
 
-def _context(image, svg, document_path, threshold, tolerance):
+def _context(image, svg, document_path, threshold, tolerance, shadow=0.0):
     """Load one image and work out its ink mask and placement."""
     im = sx.load_image(image, document_path)
-    mode, mask = core.image_mask(im, threshold, tolerance)
+    mode, mask = core.image_mask(im, threshold, tolerance, shadow)
     if not mask.any():
         if mode == "alpha":
             raise inkex.AbortExtension(
@@ -73,7 +73,7 @@ def _context(image, svg, document_path, threshold, tolerance):
     if mode == "colour":
         # JPEG noise along the edge: even it out over ~0.35 mm.
         mask = core.smooth_mask(mask, min(4.0, max(0.5, 0.35 * per_mm)))
-        if core.background_uniformity(im, tolerance) < 0.9:
+        if not shadow and core.background_uniformity(im, tolerance) < 0.9:
             inkex.errormsg(
                 "Warning: the image border is not one plain colour, so the "
                 "background was probably not removed. Use artwork with a "
@@ -107,12 +107,13 @@ def _trace_one(ctx, mask, offset_mm):
     )
 
 
-def trace_contours(image, svg, document_path, threshold, tolerance, offsets_mm):
+def trace_contours(image, svg, document_path, threshold, tolerance, offsets_mm,
+                   shadow=0.0):
     """One document-space path per offset, plus a clip path for opaque art.
 
     Returns ``(mode, clip, paths)``.
     """
-    ctx = _context(image, svg, document_path, threshold, tolerance)
+    ctx = _context(image, svg, document_path, threshold, tolerance, shadow)
     clip = _trace_one(ctx, ctx["mask"], 0.0) if ctx["mode"] == "colour" else None
     paths = [_trace_one(ctx, ctx["mask"], offset) for offset in offsets_mm]
     return (
@@ -139,14 +140,14 @@ def _crop_art(im, island, box):
 
 
 def split_stickers(image, svg, document_path, threshold, tolerance, offsets_mm,
-                   min_area_ratio=0.0005):
+                   shadow=0.0, min_area_ratio=0.0005):
     """Split one image into independent stickers.
 
     Returns ``[{"crop", "matrix", "paths", "box"}, ...]``: the artwork of every
     sticker as its own image, the transform that puts it in the document, and
     one document-space path per offset.
     """
-    ctx = _context(image, svg, document_path, threshold, tolerance)
+    ctx = _context(image, svg, document_path, threshold, tolerance, shadow)
     mask = ctx["mask"]
     min_area = max(16, int(round(mask.size * min_area_ratio)))
     pieces = []
@@ -189,6 +190,7 @@ class StickerTrace(inkex.EffectExtension):
     def add_arguments(self, pars):
         pars.add_argument("--threshold", type=int, default=128)
         pars.add_argument("--tolerance", type=int, default=16)
+        pars.add_argument("--shadow", type=int, default=0)
         pars.add_argument("--separate", type=inkex.Boolean, default=False)
         pars.add_argument("--cut", type=inkex.Boolean, default=True)
         pars.add_argument("--cut_offset", type=float, default=1.0)
@@ -238,7 +240,8 @@ class StickerTrace(inkex.EffectExtension):
             image.set(STICKER_ATTR, marker)
             mode, clip, paths = trace_contours(
                 image, self.svg, document_path,
-                self.options.threshold, self.options.tolerance, offsets)
+                self.options.threshold, self.options.tolerance, offsets,
+                shadow=self.options.shadow)
             if clip is not None:
                 sx.clip_to_path(image, str(clip))
             for (kind, _offset, color), path in zip(requests, paths):
@@ -260,7 +263,8 @@ class StickerTrace(inkex.EffectExtension):
                       cut_width):
         pieces = split_stickers(
             image, self.svg, document_path,
-            self.options.threshold, self.options.tolerance, offsets)
+            self.options.threshold, self.options.tolerance, offsets,
+            shadow=self.options.shadow)
         if not pieces:
             raise inkex.AbortExtension("No artwork to split into stickers")
         parent = image.getparent()

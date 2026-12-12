@@ -66,26 +66,54 @@ def background_uniformity(image, tolerance=16.0, border=2):
     return float(close.mean())
 
 
-def colour_mask(image, tolerance=16.0, border=2):
+def _border_connected(mask):
+    """Only the parts of ``mask`` that reach the image border."""
+    labels, count = ndimage.label(np.asarray(mask, dtype=bool))
+    if count == 0:
+        return np.zeros(np.asarray(mask).shape, dtype=bool)
+    edges = np.concatenate([labels[0, :], labels[-1, :], labels[:, 0], labels[:, -1]])
+    touching = [label for label in np.unique(edges) if label]
+    if not touching:
+        return np.zeros(np.asarray(mask).shape, dtype=bool)
+    return np.isin(labels, touching)
+
+
+def shadow_mask(image, tolerance=16.0, border=2, shadow=0.0):
+    """Greys near the background colour: the soft shadow under the artwork.
+
+    Only light, almost colourless pixels within reach of the background count,
+    so saturated artwork (even its shadows-side edges) is kept.  ``shadow`` is
+    0..100: the higher, the darker and less neutral a pixel may be and still
+    be removed.
+    """
+    strength = max(0.0, min(100.0, float(shadow))) / 100.0
+    rgb = np.asarray(image.convert("RGB"), dtype=np.int16)
+    distance = np.abs(rgb - background_colour(image, border)).max(axis=2)
+    high = rgb.max(axis=2).astype(np.float32)
+    low = rgb.min(axis=2).astype(np.float32)
+    saturation = np.where(high > 0, (high - low) / np.maximum(high, 1.0), 0.0)
+    reach = float(tolerance) + 60.0 * strength
+    neutral = 0.08 + 0.32 * strength
+    return (distance <= reach) & (saturation <= neutral)
+
+
+def colour_mask(image, tolerance=16.0, border=2, shadow=0.0):
     """Ink mask for an image with a plain background.
 
     Pixels close to the border colour are background, but only where that
     background is connected to the image border: light areas enclosed by the
-    artwork stay part of the sticker.
+    artwork stay part of the sticker.  ``shadow`` also removes the neutral
+    shadow that touches the background.
     """
     rgb = np.asarray(image.convert("RGB"), dtype=np.int16)
     background = np.abs(rgb - background_colour(image, border)).max(axis=2) <= float(tolerance)
-    labels, count = ndimage.label(background)
-    if count == 0:
-        return np.ones(rgb.shape[:2], dtype=bool)
-    edges = np.concatenate([labels[0, :], labels[-1, :], labels[:, 0], labels[:, -1]])
-    touching = [label for label in np.unique(edges) if label]
-    if not touching:
-        return np.ones(rgb.shape[:2], dtype=bool)
-    return ~np.isin(labels, touching)
+    if shadow:
+        background = background | shadow_mask(image, tolerance, border, shadow)
+    background = _border_connected(background)
+    return ~background
 
 
-def image_mask(image, threshold=128, tolerance=16.0):
+def image_mask(image, threshold=128, tolerance=16.0, shadow=0.0):
     """Ink mask of an image and how it was found: ("alpha"|"colour", mask).
 
     Transparent artwork is masked by its alpha channel; an opaque image (a
@@ -97,7 +125,7 @@ def image_mask(image, threshold=128, tolerance=16.0):
         alpha = np.asarray(image.getchannel("A"))
         if float((alpha < threshold).mean()) > 0.005:
             return "alpha", alpha >= threshold
-    return "colour", colour_mask(image, tolerance)
+    return "colour", colour_mask(image, tolerance, shadow=shadow)
 
 
 def smooth_mask(mask, sigma_px):

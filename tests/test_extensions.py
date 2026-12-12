@@ -293,6 +293,26 @@ class ExtensionCase(unittest.TestCase):
             self.assertAlmostEqual(width, expected, delta=1.5)
         self.assertLess(boxes[0][2], boxes[1][0])   # still in the right order
 
+    def test_trace_removes_the_shadow_under_the_art(self):
+        art = Image.new("RGB", (200, 200), "white")
+        draw = ImageDraw.Draw(art)
+        draw.ellipse([20, 20, 180, 180], fill=(222, 222, 222))   # shadow
+        draw.ellipse([60, 60, 140, 140], fill=(230, 90, 40))     # artwork
+        art.save(self.tmp / "shadow.jpg", quality=90)
+        svg = svg_document(
+            '<image id="img1" x="20" y="30" width="100" height="100" '
+            'xlink:href="shadow.jpg"/>'
+        )
+        plain = self.load(self.run_extension(
+            "sticker_trace.py", ["--id=img1", "--cut_offset=0"], svg))
+        removed = self.load(self.run_extension(
+            "sticker_trace.py", ["--id=img1", "--cut_offset=0", "--shadow=60"], svg))
+        plain_box = self.bbox(self.cut_paths(plain)[0])
+        removed_box = self.bbox(self.cut_paths(removed)[0])
+        # 20..180 px of 200 px over 100 mm = 10 mm of shadow around the art
+        self.assertAlmostEqual(plain_box[2] - plain_box[0], 80.0, delta=1.5)
+        self.assertAlmostEqual(removed_box[2] - removed_box[0], 40.0, delta=1.5)
+
     def test_trace_needs_at_least_one_offset(self):
         svg = svg_document(
             '<image id="img1" x="20" y="30" width="10" height="10" '

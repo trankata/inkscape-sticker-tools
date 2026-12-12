@@ -136,6 +136,34 @@ class UniformityTests(unittest.TestCase):
         self.assertLess(core.background_uniformity(img), 0.9)
 
 
+def shadow_image():
+    img = Image.new("RGB", (60, 60), "white")
+    draw = ImageDraw.Draw(img)
+    draw.ellipse([8, 8, 52, 52], fill=(220, 220, 220))   # soft grey shadow
+    draw.ellipse([20, 20, 40, 40], fill=(230, 90, 40))   # artwork
+    return img
+
+
+class ShadowTests(unittest.TestCase):
+    def test_shadow_is_artwork_without_the_option(self):
+        mode, mask = core.image_mask(shadow_image(), 128, 16)
+        self.assertEqual(mode, "colour")
+        self.assertTrue(mask[30, 10])       # shadow ring, 10 px from the left
+
+    def test_shadow_is_removed_by_the_slider(self):
+        mode, mask = core.image_mask(shadow_image(), 128, 16, shadow=60)
+        self.assertFalse(mask[30, 10])
+        self.assertTrue(mask[30, 30])       # the colourful artwork stays
+
+    def test_enclosed_white_areas_are_kept(self):
+        img = Image.new("RGB", (60, 60), "white")
+        draw = ImageDraw.Draw(img)
+        draw.ellipse([10, 10, 50, 50], fill=(230, 90, 40))
+        draw.ellipse([25, 25, 35, 35], fill="white")
+        mode, mask = core.image_mask(img, 128, 16, shadow=80)
+        self.assertTrue(mask[30, 30])
+
+
 class IslandTests(unittest.TestCase):
     def test_islands_are_separated(self):
         mask = np.zeros((30, 60), dtype=bool)

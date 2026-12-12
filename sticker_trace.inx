@@ -12,6 +12,8 @@ sticker per design, each with its own art, printed background and cut contour.</
   <param name="threshold" type="int" min="1" max="255" gui-text="Alpha threshold">128</param>
   <param name="tolerance" type="int" min="0" max="100"
          gui-text="Background tolerance (opaque images)">16</param>
+  <param name="shadow" type="int" min="0" max="100"
+         gui-text="Remove shadow under the artwork (0 = off)">0</param>
   <param name="separate" type="bool"
          gui-text="Split into separate stickers">false</param>
 
