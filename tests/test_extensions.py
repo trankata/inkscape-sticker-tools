@@ -526,6 +526,32 @@ class ExtensionCase(unittest.TestCase):
         left, top, right, bottom = self.bbox(self.cut_paths(out)[0])
         self.assertAlmostEqual(right - left, 20.0, delta=0.6)
         self.assertAlmostEqual(bottom - top, 210.0, delta=0.6)
+        # centred inside the first page, not somewhere else
+        self.assertAlmostEqual(left, 4.0 + (202.0 - 20.0) / 2.0, delta=0.6)
+        self.assertAlmostEqual(top, 4.0 + (289.0 - 210.0) / 2.0, delta=0.6)
+
+    def test_sheet_turns_a_far_away_sticker_inside_the_page(self):
+        svg = svg_document(
+            '<g inkscape:groupmode="layer" inkscape:label="Art">'
+            '<image id="img1" x="300" y="590" width="210" height="20" '
+            'xlink:href="blob.png"/></g>'
+            '<g inkscape:groupmode="layer" inkscape:label="Cut">'
+            '<path id="cut1" d="M 300,590 L 510,590 L 510,610 L 300,610 Z" '
+            'style="fill:none;stroke:#ff0000"/></g>'
+        )
+        out = self.load(
+            self.run_extension(
+                "sticker_sheet.py",
+                ["--id=img1", "--id=cut1", "--copies=1", "--gap_x=1",
+                 "--gap_y=1", "--margin=4"],
+                svg,
+            )
+        )
+        left, top, right, bottom = self.bbox(self.cut_paths(out)[0])
+        self.assertAlmostEqual(right - left, 20.0, delta=0.6)
+        self.assertAlmostEqual(bottom - top, 210.0, delta=0.6)
+        self.assertAlmostEqual(left, 4.0 + (202.0 - 20.0) / 2.0, delta=0.6)
+        self.assertAlmostEqual(top, 4.0 + (289.0 - 210.0) / 2.0, delta=0.6)
 
     def test_sheet_balances_the_last_page(self):
         out = self.load(

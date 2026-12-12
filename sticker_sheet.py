@@ -156,8 +156,8 @@ def _placement(box, x, y, rotated):
     turned = sx.compose(Transform(rotate=(90,)), base)
     corners = [
         turned.apply_to_point(point)
-        for point in ((0, 0), (right - left, 0), (0, bottom - top),
-                      (right - left, bottom - top))
+        for point in ((left, top), (right, top), (left, bottom),
+                      (right, bottom))
     ]
     return sx.compose(
         Transform(translate=(x - min(p[0] for p in corners),
