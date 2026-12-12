@@ -653,6 +653,37 @@ class ExtensionCase(unittest.TestCase):
         )
         self.assertFalse((self.tmp / "doc_sheets").exists())
 
+    def test_sheet_drops_empty_pages_and_their_files(self):
+        two_pages = svg_document(
+            '<sodipodi:namedview id="nv" xmlns:sodipodi='
+            '"http://sodipodi.sourceforge.net/DTD/sodipodi-0.0.dtd">'
+            '<inkscape:page x="0" y="0" width="210" height="297"/>'
+            '<inkscape:page x="210" y="0" width="210" height="297"/>'
+            '</sodipodi:namedview>'
+            '<g inkscape:groupmode="layer" inkscape:label="Art">'
+            '<image id="img1" x="20" y="30" width="40" height="40" '
+            'xlink:href="blob.png"/></g>'
+            '<g inkscape:groupmode="layer" inkscape:label="Cut">'
+            '<path id="cut1" d="M 20,30 L 60,30 L 60,70 L 20,70 Z" '
+            'style="fill:none;stroke:#ff0000"/></g>'
+        )
+        folder = self.tmp / "doc_sheets"
+        folder.mkdir()
+        (folder / "doc_sheet2.svg").write_text("<!-- stale page -->")
+        out = self.load(
+            self.run_extension(
+                "sticker_sheet.py",
+                ["--id=img1", "--id=cut1", "--copies=1", "--margin=10",
+                 "--page=1"],
+                two_pages,
+            )
+        )
+        self.assertEqual(len(out.namedview.get_pages()), 1)
+        # a single page needs no per-page copies, so nothing is written
+        self.assertFalse((folder / "doc_sheet1.svg").exists())
+        self.assertFalse((folder / "doc_sheet2.svg").exists(),
+                         "stale page file was not removed")
+
     def test_sheet_can_put_pages_below(self):
         out = self.load(
             self.run_extension(

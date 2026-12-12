@@ -352,6 +352,7 @@ class StickerSheet(inkex.EffectExtension):
                         duplicate.transform = sx.compose(matrix,
                                                          initial[element])
 
+        self._trim_empty_pages(document_path)
         self._write_sheet_files(document_path, total)
 
     def _report_skipped(self, in_mark, unmeasured, document_path):
@@ -388,6 +389,39 @@ class StickerSheet(inkex.EffectExtension):
         except OSError:
             pass
 
+    def _trim_empty_pages(self, document_path):
+        """Drop empty pages at the end of the document."""
+        namedview = self.svg.namedview
+        try:
+            pages = list(namedview.findall("inkscape:page"))
+        except Exception:
+            return
+        while len(pages) > 1:
+            page = pages[-1]
+            try:
+                rect = page.bounding_box
+            except Exception:
+                return
+            used = False
+            for element in self.svg.iterdescendants():
+                if not isinstance(element, (ShapeElement, Image, Use, TextElement)):
+                    continue
+                if sx.is_definition(element):
+                    continue
+                try:
+                    box = element.bounding_box()
+                except Exception:
+                    continue
+                if (box.right > rect.left and box.left < rect.left + rect.width
+                        and box.bottom > rect.top
+                        and box.top < rect.top + rect.height):
+                    used = True
+                    break
+            if used:
+                return
+            page.getparent().remove(page)
+            pages.pop()
+
     def _page_rect(self, index):
         try:
             bb = self.svg.get_page_bbox(index)
@@ -400,8 +434,6 @@ class StickerSheet(inkex.EffectExtension):
         if not self.options.save_files:
             return
         pages = self.svg.namedview.get_pages()
-        if len(pages) < 2:
-            return
         rects = []
         for index in range(len(pages)):
             try:

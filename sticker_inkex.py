@@ -368,6 +368,30 @@ def is_definition(element):
     return False
 
 
+_DRAWING_TAGS = {
+    f"{{{SVG_NS}}}{name}" for name in
+    ("image", "path", "rect", "circle", "ellipse", "line", "polyline",
+     "polygon", "text", "use", "foreignObject")
+}
+
+
+def _has_drawables(root):
+    """True when the (lxml) tree still contains something drawable."""
+    for element in root.iter():
+        if element.tag not in _DRAWING_TAGS:
+            continue
+        node = element.getparent()
+        inside_defs = False
+        while node is not None:
+            if node.tag in _NON_DRAWING:
+                inside_defs = True
+                break
+            node = node.getparent()
+        if not inside_defs:
+            return True
+    return False
+
+
 def write_sheet_files(svg, document_path, page_rects):
     """Write one cut-ready SVG per page, next to the document.
 
@@ -376,9 +400,21 @@ def write_sheet_files(svg, document_path, page_rects):
     """
     from lxml import etree
 
-    if len(page_rects) < 2:
-        return []
     document = Path(document_path)
+    folder = document.parent / f"{document.stem}_sheets"
+    if len(page_rects) < 2:
+        # one page needs no per-page copies; drop any left from earlier runs
+        if folder.is_dir():
+            for stale in folder.glob(f"{document.stem}_sheet*.svg"):
+                try:
+                    stale.unlink()
+                except OSError:
+                    pass
+            try:
+                folder.rmdir()
+            except OSError:
+                pass
+        return []
     data = etree.tostring(svg)
 
     order = list(svg.iter())
@@ -422,12 +458,21 @@ def write_sheet_files(svg, document_path, page_rects):
             page.set("width", f"{page_w:g}")
             page.set("height", f"{page_h:g}")
 
-        folder = document.parent / f"{document.stem}_sheets"
         folder.mkdir(exist_ok=True)
+        if not _has_drawables(root):
+            continue                      # empty page: no file for it
         target_path = folder / f"{document.stem}_sheet{index + 1}.svg"
         target_path.write_bytes(etree.tostring(
             root, xml_declaration=True, encoding="UTF-8", standalone=False))
         written.append(target_path)
+
+    # drop files of pages that no longer exist
+    for stale in folder.glob(f"{document.stem}_sheet*.svg"):
+        if stale not in written:
+            try:
+                stale.unlink()
+            except OSError:
+                pass
     return written
 
 
