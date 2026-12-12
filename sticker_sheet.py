@@ -403,7 +403,8 @@ class StickerSheet(inkex.EffectExtension):
         pages = self.svg.namedview.get_pages()
         drawables = [
             element for element in self.svg.iterdescendants()
-            if isinstance(element, (ShapeElement, Image, Use, TextElement))
+            if not isinstance(element, (Layer, Group))
+            and isinstance(element, (ShapeElement, Image, Use, TextElement))
             and not sx.is_definition(element)
         ]
         for index, page in enumerate(pages):
@@ -462,6 +463,8 @@ class StickerSheet(inkex.EffectExtension):
                 return
             used = False
             for element in self.svg.iterdescendants():
+                if isinstance(element, (Layer, Group)):
+                    continue
                 if not isinstance(element, (ShapeElement, Image, Use, TextElement)):
                     continue
                 if sx.is_definition(element):

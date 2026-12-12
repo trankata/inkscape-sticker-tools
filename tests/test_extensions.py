@@ -710,6 +710,33 @@ class ExtensionCase(unittest.TestCase):
         )
         self.assertEqual(len(out.namedview.get_pages()), 1)
 
+    def test_sheet_drops_a_page_kept_alive_only_by_a_group(self):
+        # the layer group spans both pages (a hidden object far right), but
+        # only page 1 has something visible
+        svg = svg_document(
+            '<sodipodi:namedview id="nv" xmlns:sodipodi='
+            '"http://sodipodi.sourceforge.net/DTD/sodipodi-0.0.dtd">'
+            '<inkscape:page x="0" y="0" width="210" height="297"/>'
+            '<inkscape:page x="210" y="0" width="210" height="297"/>'
+            '</sodipodi:namedview>'
+            '<g inkscape:groupmode="layer" inkscape:label="Art">'
+            '<image id="img1" x="20" y="30" width="40" height="40" '
+            'xlink:href="blob.png"/>'
+            '<rect x="300" y="30" width="20" height="20" '
+            'style="display:none"/></g>'
+            '<g inkscape:groupmode="layer" inkscape:label="Cut">'
+            '<path id="cut1" d="M 20,30 L 60,30 L 60,70 L 20,70 Z" '
+            'style="fill:none;stroke:#ff0000"/></g>'
+        )
+        out = self.load(
+            self.run_extension(
+                "sticker_sheet.py",
+                ["--id=img1", "--id=cut1", "--copies=1", "--margin=10"],
+                svg,
+            )
+        )
+        self.assertEqual(len(out.namedview.get_pages()), 1)
+
     def test_sheet_can_put_pages_below(self):
         out = self.load(
             self.run_extension(
