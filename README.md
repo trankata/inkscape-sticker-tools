@@ -1,13 +1,15 @@
 # Inkscape Sticker Tools
 
-Two Inkscape extensions for preparing die-cut stickers:
+Three Inkscape extensions for preparing die-cut stickers:
 
 1. **Trace Image (PNG / JPG)** – traces the outline of transparent PNG/WebP
    artwork (by alpha) or of opaque images such as JPG (by removing the plain
    background): a red cutting contour in a `Cut` layer, plus an optional
    printed background offset (bleed) under the image.
-2. **Sticker Sheet** – repeats the sticker as a grid on the page, ready for
-   the SkyCut D24 extension.
+2. **Equal Size (normalize heights)** – scales pictures or finished stickers
+   to one height (or width), keeping their proportions.
+3. **Sticker Sheet** – arranges the stickers on pages with exact gaps, ready
+   for the SkyCut D24 extension.
 
 Both keep the conventions of
 [inkscape-skycut-d24](https://github.com/trankata/inkscape-skycut-d24):
@@ -88,7 +90,7 @@ beneath the artwork and never reaches the cutter.
 | Option | Meaning |
 |---|---|
 | Copies of each sticker | How many copies every selected sticker gets. |
-| Columns | `0` puts one row of kinds when they fit side by side, otherwise fits as many columns as possible. |
+| Columns | `0` packs as many as fit, filling the space under shorter stickers. A number forces a fixed number of columns per row. |
 | Spacing X/Y (mm) | Exact gap between neighbouring stickers, measured on the outline that includes the printed background, so bleeds never touch. It does not depend on the sticker sizes. |
 | Page margin (mm) | Border kept free on every side of the page. |
 | Arrange everything in the document | Ignores the selection and arranges every sticker in the document (the Mark layer is still left alone). Handy when a selection does not pick everything up. |
@@ -101,14 +103,19 @@ So the page content is your choice: run the tool again per page with another
 selection and another page number.
 
 When the document has more than one page the extension also writes one
-cut-ready SVG per page next to the document
+cut-ready SVG per page into a `mydoc_sheets/` folder next to the document
 (`mydoc_sheet1.svg`, `mydoc_sheet2.svg`, …). Use the multi-page document for
 printing and the `_sheetN.svg` files for cutting, one sheet per job — the
 SkyCut extension always cuts one page, so it must not see the other pages.
+Each of those files holds exactly one page, empty pages get no file, files of
+pages that no longer exist are removed, and the folder disappears when a single
+page is left. Empty pages at the end of the document are dropped as well, so
+pages do not pile up across runs.
 
-If the copies cannot fit on the page, extra pages are added and the grid
+If the copies cannot fit on the page, extra pages are added and the packing
 continues there. Copies keep their layers: contours stay in `Cut`, printed
-backgrounds stay under their artwork.
+backgrounds stay under their artwork, and the `data-sticker` marker keeps the
+parts of a sticker together.
 
 ### 3. Cut
 
@@ -116,6 +123,26 @@ Run **Extensions → SkyCutD24 Tools → SkyCut D24 [v5 FIXED]** on the sheet.
 Red is cut last. If you need L-shaped registration marks, use SkyCut's
 *Corner Markers* extension — it fills the `Mark` layer, which Sticker Sheet
 never touches.
+
+## How the sheet is packed
+
+- Gaps are exact and measured on the printed outline, so bleeds never touch.
+- Automatic packing uses a skyline: each sticker goes to the lowest place it
+  fits, which closes the gaps left next to taller stickers instead of starting
+  a new row.
+- A sticker is turned 90° only when that is the only way to fit it (the
+  option can be switched off).
+- When the last page would be nearly empty the stickers are spread evenly over
+  the pages instead.
+
+## Diagnostics
+
+- `~/.config/inkscape/extensions/sticker_tools/sticker_tools_last_run.txt`:
+  page rectangles and the visible objects on each page of the last sheet run.
+- `~/.config/inkscape/extensions/sticker_tools/sticker_tools_size_last_run.txt`:
+  what Equal Size measured for every sticker and the factor it applied.
+- `<document>_sticker_sheet_skipped.txt`: objects left in place because they are
+  in the `Mark` layer or have no measurable size.
 
 ## Limitations
 
@@ -127,6 +154,11 @@ never touches.
 - A page is cut on its own: use the `_sheetN.svg` files for the cutter when
   the document has several pages.
 - `potrace` must be installed.
+- Hidden layers/objects are ignored both when trimming empty pages and when
+  writing per-page files.
+- Inkscape reads `.inx` files (the menu entries) only at start-up: restart it
+  after installing. The `.inx` root namespace must be
+  `http://www.inkscape.org/namespace/inkscape/extension`.
 
 ## Tests
 
