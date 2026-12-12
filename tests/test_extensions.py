@@ -737,6 +737,37 @@ class ExtensionCase(unittest.TestCase):
         )
         self.assertEqual(len(out.namedview.get_pages()), 1)
 
+    def test_page_files_hold_exactly_one_page(self):
+        # Inkscape writes the sodipodi-0.dtd namespace (not sodipodi-0.0.dtd)
+        body = svg_document(
+            '<sodipodi:namedview id="nv" xmlns:sodipodi='
+            '"http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd">'
+            '<inkscape:page x="0" y="0" width="210" height="297"/>'
+            '<inkscape:page x="210" y="0" width="210" height="297"/>'
+            '</sodipodi:namedview>'
+            '<g inkscape:groupmode="layer" inkscape:label="Art">'
+            '<image id="img1" x="20" y="30" width="40" height="40" '
+            'xlink:href="blob.png"/></g>'
+            '<g inkscape:groupmode="layer" inkscape:label="Cut">'
+            '<path id="cut1" d="M 20,30 L 60,30 L 60,70 L 20,70 Z" '
+            'style="fill:none;stroke:#ff0000"/></g>'
+        )
+        self.load(
+            self.run_extension(
+                "sticker_sheet.py",
+                ["--id=img1", "--id=cut1", "--copies=30", "--gap_x=4",
+                 "--gap_y=4", "--margin=10"],
+                body,
+            )
+        )
+        folder = self.tmp / "doc_sheets"
+        files = sorted(folder.glob("doc_sheet*.svg"))
+        self.assertGreaterEqual(len(files), 2)
+        for path in files:
+            root = inkex.load_svg(io.BytesIO(path.read_bytes())).getroot()
+            pages = [el for el in root.iter() if el.tag.endswith("}page")]
+            self.assertEqual(len(pages), 1, path.name)
+
     def test_sheet_can_put_pages_below(self):
         out = self.load(
             self.run_extension(

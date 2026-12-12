@@ -351,7 +351,8 @@ def clip_to_path(element, path_data):
 
 SVG_NS = "http://www.w3.org/2000/svg"
 _INKSCAPE_NS = "http://www.inkscape.org/namespaces/inkscape"
-_SODIPODI_NS = "http://sodipodi.sourceforge.net/DTD/sodipodi-0.0.dtd"
+_SODIPODI_NS = "http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+_SODIPODI_OLD_NS = "http://sodipodi.sourceforge.net/DTD/sodipodi-0.0.dtd"
 _NON_DRAWING = {
     f"{{{SVG_NS}}}{name}" for name in
     ("defs", "clipPath", "mask", "marker", "pattern", "symbol", "linearGradient",
@@ -373,6 +374,18 @@ _DRAWING_TAGS = {
     ("image", "path", "rect", "circle", "ellipse", "line", "polyline",
      "polygon", "text", "use", "foreignObject")
 }
+
+
+def _local_name(tag):
+    return tag.rsplit("}", 1)[-1] if "}" in tag else tag
+
+
+def _namedview(root):
+    """The sodipodi:namedview element, whatever namespace prefix it uses."""
+    for element in root.iter():
+        if _local_name(element.tag) == "namedview":
+            return element
+    return None
 
 
 def _hidden_in_style(element):
@@ -434,7 +447,11 @@ def write_sheet_files(svg, document_path, page_rects):
         boxes.append(box)
 
     written = []
-    page_tag = f"{{{_INKSCAPE_NS}}}page"
+    page_tags = set()
+    for candidate in svg.iter():
+        if _local_name(candidate.tag) == "page":
+            page_tags.add(candidate.tag)
+    page_tag = sorted(page_tags)[0] if page_tags else f"{{{_INKSCAPE_NS}}}page"
     namedview_tag = f"{{{_SODIPODI_NS}}}namedview"
     for index, (page_x, page_y, page_w, page_h) in enumerate(page_rects):
         root = etree.fromstring(data)
@@ -452,10 +469,10 @@ def write_sheet_files(svg, document_path, page_rects):
 
         root.set("viewBox",
                  f"{page_x:g} {page_y:g} {page_w:g} {page_h:g}")
-        namedview = root.find(namedview_tag)
+        namedview = _namedview(root)
         if namedview is not None:
             for old in list(namedview):
-                if old.tag == page_tag:
+                if _local_name(old.tag) == "page":
                     namedview.remove(old)
             page = etree.SubElement(namedview, page_tag)
             page.set("x", f"{page_x:g}")
