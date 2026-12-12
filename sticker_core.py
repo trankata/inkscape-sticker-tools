@@ -343,24 +343,26 @@ def pack_pages(sizes, avail_w, avail_h, gap_x=0.0, gap_y=0.0, columns=0,
                 orientations.append((height, width, True))
             chosen = None
             for w, h, turned in orientations:
-                place_x, place_y = x, y
-                wrapped = bool(in_row) and (
+                wraps = bool(in_row) and (
                     (columns and in_row >= columns)
                     or x + w > avail_w + 1e-9
                 )
-                if wrapped:
-                    place_x = 0.0
-                    place_y = y + row_height + gap_y
+                place_x = 0.0 if wraps else x
+                place_y = y + row_height + gap_y if wraps else y
                 if place_x + w > avail_w + 1e-9:
                     continue
                 if place_y + h > avail_h + 1e-9:
                     continue
-                chosen = (w, h, turned, place_x, place_y, wrapped)
-                break
+                # prefer: no wrap, no taller row, no needless turning
+                grows = bool(in_row) and not wraps and h > row_height + 1e-9
+                score = (1 if wraps else 0, 1 if grows else 0,
+                         1 if turned else 0)
+                if chosen is None or score < chosen[0]:
+                    chosen = (score, w, h, turned, place_x, place_y, wraps)
             if chosen is None:
                 deferred.append(index)
                 continue
-            w, h, turned, place_x, place_y, wrapped = chosen
+            _score, w, h, turned, place_x, place_y, wrapped = chosen
             if wrapped:
                 y = place_y
                 x = 0.0
