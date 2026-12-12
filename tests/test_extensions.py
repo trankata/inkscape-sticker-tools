@@ -546,6 +546,28 @@ class ExtensionCase(unittest.TestCase):
                 if box.left <= self.bbox(el)[0] < box.left + box.width))
         self.assertEqual(sorted(per_page), [16, 16, 17])
 
+    def test_sheet_reports_what_it_could_not_place(self):
+        svg = svg_document(
+            '<g inkscape:groupmode="layer" inkscape:label="Art">'
+            '<image id="img1" x="20" y="30" width="40" height="40" '
+            'xlink:href="blob.png"/>'
+            '<path id="empty1" d=""/></g>'
+            '<g inkscape:groupmode="layer" inkscape:label="Cut">'
+            '<path id="cut1" d="M 20,30 L 60,30 L 60,70 L 20,70 Z" '
+            'style="fill:none;stroke:#ff0000"/></g>'
+            '<g inkscape:groupmode="layer" inkscape:label="Mark">'
+            '<path id="mark1" d="M 0,0 L 5,0" data-type="sheet-mark"/></g>'
+        )
+        result = self.run_extension(
+            "sticker_sheet.py",
+            ["--id=img1", "--id=cut1", "--id=empty1", "--id=mark1",
+             "--copies=1", "--margin=10"],
+            svg)
+        self.assertEqual(result.returncode, 0, result.stderr.decode())
+        message = result.stderr.decode("utf-8", "replace")
+        self.assertIn("Mark layer", message)
+        self.assertIn("no measurable size", message)
+
     def test_sheet_can_skip_the_per_page_files(self):
         self.load(
             self.run_extension(

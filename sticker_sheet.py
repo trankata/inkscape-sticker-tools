@@ -36,17 +36,21 @@ def _inside_mark_layer(element, mark):
 
 
 def sheet_sources(svg):
-    """Selection flattened to drawable objects, without the Mark layer."""
+    """Selection flattened to drawable objects, without the Mark layer.
+
+    Returns ``(sources, skipped_in_mark)``.
+    """
     mark = sx.find_layer(svg, "Mark")
     sources = []
+    skipped = []
     for element in svg.selection.values():
-        if isinstance(element, Layer):
-            sources.extend(list(element))
-        else:
-            sources.append(element)
-    if mark is not None:
-        sources = [el for el in sources if not _inside_mark_layer(el, mark)]
-    return sources
+        candidates = list(element) if isinstance(element, Layer) else [element]
+        for candidate in candidates:
+            if mark is not None and _inside_mark_layer(candidate, mark):
+                skipped.append(candidate)
+            else:
+                sources.append(candidate)
+    return sources, skipped
 
 
 def _union(boxes):
@@ -99,12 +103,13 @@ def sticker_units(sources, document_path):
 
     boxes = [_unit_box(el, document_path) for el in plain]
     known = [(box, element) for box, element in zip(boxes, plain) if box]
+    unmeasured = [el for box, el in zip(boxes, plain) if not box]
     for indices in core.cluster_boxes([box for box, _ in known]):
         elements = [known[index][1] for index in indices]
         units.append((elements, _union([known[index][0] for index in indices])))
 
     units.sort(key=lambda unit: (round(unit[1][1], 6), round(unit[1][0], 6)))
-    return units
+    return units, unmeasured
 
 
 def _placement(box, x, y, rotated):
@@ -165,7 +170,7 @@ class StickerSheet(inkex.EffectExtension):
         pars.add_argument("--save_files", type=inkex.Boolean, default=True)
 
     def effect(self):
-        sources = sheet_sources(self.svg)
+        sources, in_mark = sheet_sources(self.svg)
         if not sources:
             raise inkex.AbortExtension(
                 "Select the stickers to repeat: the artwork together with its "
@@ -174,7 +179,8 @@ class StickerSheet(inkex.EffectExtension):
             )
 
         document_path = sx.document_path(self)
-        units = sticker_units(sources, document_path)
+        units, unmeasured = sticker_units(sources, document_path)
+        self._report_skipped(in_mark, unmeasured)
         if not units:
             raise inkex.AbortExtension("The selection has no visible size")
 
@@ -280,6 +286,23 @@ class StickerSheet(inkex.EffectExtension):
                                                          initial[element])
 
         self._write_sheet_files(document_path, total)
+
+    def _report_skipped(self, in_mark, unmeasured):
+        parts = []
+        if in_mark:
+            parts.append(f"{len(in_mark)} in the Mark layer")
+        if unmeasured:
+            names = ", ".join(sorted({
+                f"{element.tag_name} {element.get('id') or '?'}"
+                for element in unmeasured
+            })[:4])
+            parts.append(f"{len(unmeasured)} with no measurable size ({names})")
+        if parts:
+            inkex.errormsg(
+                "Left in place, not placed on a page: " + "; ".join(parts)
+                + ". Move them out of the Mark layer, delete them, or give "
+                "them a real size, then run again."
+            )
 
     def _page_rect(self, index):
         try:
