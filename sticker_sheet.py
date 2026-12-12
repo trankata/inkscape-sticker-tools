@@ -352,7 +352,10 @@ class StickerSheet(inkex.EffectExtension):
                         duplicate.transform = sx.compose(matrix,
                                                          initial[element])
 
+        pages_before = len(self.svg.namedview.get_pages())
         self._trim_empty_pages(document_path)
+        pages_after = len(self.svg.namedview.get_pages())
+        self._write_run_log(pages_before, pages_after, len(units), total)
         self._write_sheet_files(document_path, total)
 
     def _report_skipped(self, in_mark, unmeasured, document_path):
@@ -386,6 +389,61 @@ class StickerSheet(inkex.EffectExtension):
             target = Path(document_path).with_name(
                 Path(document_path).stem + "_sticker_sheet_skipped.txt")
             target.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        except OSError:
+            pass
+
+    def _write_run_log(self, pages_before, pages_after, units, total):
+        """Write a short report of the last run next to the extension."""
+        lines = [
+            "Sticker Sheet - last run",
+            f"units: {units}   cells: {total}",
+            f"pages before trim: {pages_before}   after trim: {pages_after}",
+            "",
+        ]
+        pages = self.svg.namedview.get_pages()
+        drawables = [
+            element for element in self.svg.iterdescendants()
+            if isinstance(element, (ShapeElement, Image, Use, TextElement))
+            and not sx.is_definition(element)
+        ]
+        for index, page in enumerate(pages):
+            try:
+                rect = page.bounding_box
+            except Exception:
+                lines.append(f"page {index + 1}: no size")
+                continue
+            inside = []
+            for element in drawables:
+                try:
+                    if not element.is_visible():
+                        continue
+                    box = element.bounding_box()
+                except Exception:
+                    continue
+                if box is None:
+                    continue
+                if (box.right > rect.left and box.left < rect.left + rect.width
+                        and box.bottom > rect.top
+                        and box.top < rect.top + rect.height):
+                    inside.append((element, box))
+            lines.append(
+                f"page {index + 1} ({rect.left:g},{rect.top:g} "
+                f"{rect.width:g}x{rect.height:g}): {len(inside)} visible objects")
+            for element, box in inside[:5]:
+                layer = element.getparent()
+                label = "?"
+                while layer is not None:
+                    if isinstance(layer, Layer):
+                        label = (layer.label or "?").strip()
+                        break
+                    layer = layer.getparent()
+                lines.append(
+                    f"    {element.tag_name} id={element.get('id')!r} "
+                    f"layer={label!r} bbox=({box.left:.1f},{box.top:.1f},"
+                    f"{box.right:.1f},{box.bottom:.1f})")
+        try:
+            (HERE / "sticker_tools_last_run.txt").write_text(
+                "\n".join(lines) + "\n", encoding="utf-8")
         except OSError:
             pass
 
