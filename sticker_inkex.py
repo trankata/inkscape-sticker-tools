@@ -356,7 +356,7 @@ _NON_DRAWING = {
 }
 
 
-def _is_definition(element):
+def is_definition(element):
     node = element.getparent()
     while node is not None:
         if node.tag in _NON_DRAWING:
@@ -382,7 +382,7 @@ def write_sheet_files(svg, document_path, page_rects):
     boxes = []
     for element in order:
         box = None
-        if len(element) == 0 and not _is_definition(element):
+        if len(element) == 0 and not is_definition(element):
             try:
                 box = element_bbox(element, document_path)
             except Exception:

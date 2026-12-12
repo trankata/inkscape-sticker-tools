@@ -6,7 +6,8 @@
   <param name="help" type="description">Repeats the selected stickers as a grid on the page.
 Each sticker = its artwork + red Cut contour + printed background; stickers are
 recognised by overlapping bounding boxes, so several kinds can go on one sheet.
-“Copies” is per sticker kind and only what you select is placed.
+“Copies” is per sticker kind and only what you select is placed, unless
+“Arrange everything in the document” is ticked.
 Choose the page for this sheet; extra pages are added when the copies do not fit,
 and one cut-ready SVG per page is written next to the document.</param>
 
@@ -24,6 +25,8 @@ and one cut-ready SVG per page is written next to the document.</param>
          gui-text="Put the sheet on page">1</param>
   <param name="rotate" type="bool"
          gui-text="Turn stickers 90° when that saves space">true</param>
+  <param name="all_objects" type="bool"
+         gui-text="Arrange everything in the document (ignore selection)">false</param>
   <param name="save_files" type="bool"
          gui-text="Save one cut-ready SVG per page (in a _sheets folder)">true</param>
   <param name="page_flow" type="optiongroup" appearance="combo"

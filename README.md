@@ -91,6 +91,7 @@ beneath the artwork and never reaches the cutter.
 | Columns | `0` puts one row of kinds when they fit side by side, otherwise fits as many columns as possible. |
 | Spacing X/Y (mm) | Exact gap between neighbouring stickers, measured on the outline that includes the printed background, so bleeds never touch. It does not depend on the sticker sizes. |
 | Page margin (mm) | Border kept free on every side of the page. |
+| Arrange everything in the document | Ignores the selection and arranges every sticker in the document (the Mark layer is still left alone). Handy when a selection does not pick everything up. |
 | Put the sheet on page | 1 = first page. More pages are added when the copies do not fit. |
 | New pages go | `to the right` (default) or `below`. |
 | Turn stickers 90° | Turns a sticker only when it does not fit the other way. Note that it is printed sideways too. |

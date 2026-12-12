@@ -16,7 +16,7 @@ import sys
 from pathlib import Path
 
 import inkex
-from inkex import Layer, Transform
+from inkex import Layer, TextElement, Transform
 
 HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
@@ -72,6 +72,29 @@ def _unit_box(element, document_path):
 
 
 STICKER_ATTR = "data-sticker"
+
+
+def document_sources(svg):
+    """Every drawable in the document, without the Mark layer.
+
+    Used by "arrange everything", where the selection does not matter.
+    """
+    mark = sx.find_layer(svg, "Mark")
+    sources = []
+    for element in svg.iterdescendants():
+        if isinstance(element, (Layer, inkex.Group)):
+            continue
+        if isinstance(element, TextElement):
+            sources.append(element)
+            continue
+        if len(element):
+            continue
+        if sx.is_definition(element):
+            continue
+        if mark is not None and _inside_mark_layer(element, mark):
+            continue
+        sources.append(element)
+    return sources
 
 
 def sticker_units(sources, document_path):
@@ -168,15 +191,25 @@ class StickerSheet(inkex.EffectExtension):
         pars.add_argument("--page_flow", default="beside")
         pars.add_argument("--rotate", type=inkex.Boolean, default=True)
         pars.add_argument("--save_files", type=inkex.Boolean, default=True)
+        pars.add_argument("--all_objects", type=inkex.Boolean, default=False)
 
     def effect(self):
-        sources, in_mark = sheet_sources(self.svg)
-        if not sources:
-            raise inkex.AbortExtension(
-                "Select the stickers to repeat: the artwork together with its "
-                "red Cut contour and printed background (a rubber-band "
-                "selection around them does that)"
-            )
+        if self.options.all_objects:
+            sources = document_sources(self.svg)
+            in_mark = []
+            if not sources:
+                raise inkex.AbortExtension(
+                    "No artwork found in the document"
+                )
+        else:
+            sources, in_mark = sheet_sources(self.svg)
+            if not sources:
+                raise inkex.AbortExtension(
+                    "Select the stickers to repeat: the artwork together with "
+                    "its red Cut contour and printed background (a rubber-band "
+                    "selection around them does that), or tick \"Arrange "
+                    "everything in the document\""
+                )
 
         document_path = sx.document_path(self)
         units, unmeasured = sticker_units(sources, document_path)

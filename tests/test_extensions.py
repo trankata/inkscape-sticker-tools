@@ -546,6 +546,30 @@ class ExtensionCase(unittest.TestCase):
                 if box.left <= self.bbox(el)[0] < box.left + box.width))
         self.assertEqual(sorted(per_page), [16, 16, 17])
 
+    def test_sheet_can_arrange_everything_without_a_selection(self):
+        svg = svg_document(
+            '<g inkscape:groupmode="layer" inkscape:label="Art">'
+            '<image id="img1" x="20" y="30" width="40" height="40" '
+            'xlink:href="blob.png"/>'
+            '<image id="img2" x="100" y="30" width="40" height="40" '
+            'xlink:href="blob.png"/></g>'
+            '<g inkscape:groupmode="layer" inkscape:label="Cut">'
+            '<path id="cut1" d="M 20,30 L 60,30 L 60,70 L 20,70 Z" '
+            'style="fill:none;stroke:#ff0000"/>'
+            '<path id="cut2" d="M 100,30 L 140,30 L 140,70 L 100,70 Z" '
+            'style="fill:none;stroke:#ff0000"/></g>'
+        )
+        out = self.load(
+            self.run_extension(
+                "sticker_sheet.py",
+                ["--all_objects=true", "--copies=1", "--gap_x=1", "--gap_y=1",
+                 "--margin=10"],
+                svg,
+            )
+        )
+        self.assertEqual(len(out.xpath(".//svg:image")), 2)
+        self.assertEqual(len(self.cut_paths(out)), 2)
+
     def test_sheet_reports_what_it_could_not_place(self):
         svg = svg_document(
             '<g inkscape:groupmode="layer" inkscape:label="Art">'
