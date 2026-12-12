@@ -136,6 +136,19 @@ class UniformityTests(unittest.TestCase):
         self.assertLess(core.background_uniformity(img), 0.9)
 
 
+class CapacityTests(unittest.TestCase):
+    def test_capacity_counts_columns_and_rows(self):
+        cols, rows, total = core.grid_capacity(40.0, 40.0, 190.0, 277.0, 4.0, 4.0)
+        self.assertEqual((cols, rows, total), (4, 6, 24))
+
+    def test_capacity_respects_columns(self):
+        cols, rows, total = core.grid_capacity(40.0, 40.0, 190.0, 277.0, 4.0, 4.0, 2)
+        self.assertEqual((cols, rows, total), (2, 6, 12))
+
+    def test_capacity_is_zero_when_it_does_not_fit(self):
+        self.assertEqual(core.grid_capacity(300.0, 40.0, 190.0, 277.0), (0, 0, 0))
+
+
 class ClusterTests(unittest.TestCase):
     def test_overlapping_boxes_join(self):
         boxes = [(0, 0, 10, 10), (5, 5, 15, 15), (30, 0, 40, 10)]

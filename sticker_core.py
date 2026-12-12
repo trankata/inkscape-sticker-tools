@@ -233,6 +233,28 @@ def _fit(length, size, gap):
     return int(math.floor((length + gap) / (size + gap) + 1e-9))
 
 
+def grid_capacity(cell_w, cell_h, avail_w, avail_h, gap_x=0.0, gap_y=0.0,
+                  columns=0):
+    """How many cells fit on one page: ``(columns, rows, total)``.
+
+    Returns zeros when the cell does not fit at all.
+    """
+    cell_w, cell_h = float(cell_w), float(cell_h)
+    avail_w, avail_h = float(avail_w), float(avail_h)
+    gap_x, gap_y = max(0.0, float(gap_x)), max(0.0, float(gap_y))
+    if cell_w <= 0 or cell_h <= 0 or avail_w <= 0 or avail_h <= 0:
+        return 0, 0, 0
+    if cell_w > avail_w or cell_h > avail_h:
+        return 0, 0, 0
+    max_cols = max(1, _fit(avail_w, cell_w, gap_x))
+    max_rows = max(1, _fit(avail_h, cell_h, gap_y))
+    columns = int(columns)
+    if columns and columns > max_cols:
+        return 0, 0, 0
+    cols = columns if columns > 0 else max_cols
+    return cols, max_rows, cols * max_rows
+
+
 def grid_layout(count, size_w, size_h, avail_w, avail_h, gap_x=0.0, gap_y=0.0,
                 columns=0, align="center"):
     """Place ``count`` copies of a ``size_w`` x ``size_h`` sticker in a grid.

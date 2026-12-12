@@ -6,7 +6,9 @@
   <param name="help" type="description">Repeats the selected stickers as a grid on the page.
 Each sticker = its artwork + red Cut contour + printed background; stickers are
 recognised by overlapping bounding boxes, so several kinds can go on one sheet.
-“Copies” is per sticker kind.</param>
+“Copies” is per sticker kind and only what you select is placed.
+Choose the page for this sheet; extra pages are added when the copies do not fit,
+and one cut-ready SVG per page is written next to the document.</param>
 
   <param name="copies" type="int" min="1" max="200"
          gui-text="Copies of each sticker">20</param>
@@ -18,6 +20,8 @@ recognised by overlapping bounding boxes, so several kinds can go on one sheet.
          gui-text="Vertical spacing (mm)">3</param>
   <param name="margin" type="float" min="0" max="50" precision="1"
          gui-text="Page margin (mm)">8</param>
+  <param name="page" type="int" min="1" max="50"
+         gui-text="Put the sheet on page">1</param>
 
   <effect>
     <object-type>all</object-type>

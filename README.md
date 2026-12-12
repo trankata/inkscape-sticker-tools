@@ -74,29 +74,31 @@ beneath the artwork and never reaches the cutter.
 
 ### 2. Sticker Sheet
 
-1. Select the stickers **together with their red `Cut` contours and printed
-   backgrounds** — a rubber-band selection around them does exactly that.
-   Whatever you leave out is not repeated.
+1. Select **only the stickers that this page should hold** — artwork, red
+   `Cut` contour and printed background together (a rubber-band selection
+   around them does that). Whatever you leave out stays where it is.
 2. **Extensions → Sticker Tools → Sticker Sheet**.
-
-Every sticker in the selection is recognised on its own (its artwork, its
-printed background and its cut contour overlap, so they stay together), and
-several kinds can share one sheet.
 
 | Option | Meaning |
 |---|---|
-| Copies of each sticker | How many copies every sticker kind gets. 4 kinds x 5 copies = 20 cells. |
+| Copies of each sticker | How many copies every selected sticker gets. |
 | Columns | `0` puts one row of kinds when they fit side by side, otherwise fits as many columns as possible. |
 | Spacing X/Y (mm) | Gap between neighbouring stickers. |
 | Page margin (mm) | Border kept free on every side of the page. |
+| Put the sheet on page | 1 = first page. More pages are added when the copies do not fit. |
 
-The grid is centred in the page margin, smaller stickers are centred in their
-cell, and copies keep their original layers: contours stay in `Cut`, printed
+So the page content is your choice: run the tool again per page with another
+selection and another page number.
+
+When the document has more than one page the extension also writes one
+cut-ready SVG per page next to the document
+(`mydoc_sheet1.svg`, `mydoc_sheet2.svg`, …). Use the multi-page document for
+printing and the `_sheetN.svg` files for cutting, one sheet per job — the
+SkyCut extension always cuts one page, so it must not see the other pages.
+
+If the copies cannot fit on the page, extra pages are added and the grid
+continues there. Copies keep their layers: contours stay in `Cut`, printed
 backgrounds stay under their artwork.
-
-If the copies cannot fit, the extension refuses and says how many fit — it
-never places stickers off the page and never spreads them over several pages,
-because one Inkscape page is one cutting job.
 
 ### 3. Cut
 
@@ -112,8 +114,8 @@ never touches.
 - On low-resolution opaque artwork the anti-aliased edge (blended with the old
   background) stays part of the picture and can print as a faint light rim
   just inside the cut line. High-resolution artwork does not show it.
-- One sheet per page; for more copies, repeat on a second document or use a
-  bigger page.
+- A page is cut on its own: use the `_sheetN.svg` files for the cutter when
+  the document has several pages.
 - `potrace` must be installed.
 
 ## Tests

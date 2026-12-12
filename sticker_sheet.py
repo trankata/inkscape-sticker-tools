@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Repeat the selected stickers as a grid on the current page.
+"""Repeat the selected stickers as a grid on a page.
 
 Every sticker in the selection (its artwork, printed background and cut
-contour) is detected by bounding-box overlap, and each kind gets the
-requested number of copies.
+contour) is detected by bounding-box overlap, so several kinds can go on the
+same page and only what you select is placed.  Copies that do not fit spill
+over to the following pages, and one cut-ready SVG is written per page so the
+SkyCut extension can cut one sheet at a time.
 """
 
 from __future__ import annotations
 
+import math
 import sys
 from pathlib import Path
 
@@ -82,6 +85,7 @@ class StickerSheet(inkex.EffectExtension):
         pars.add_argument("--gap_x", type=float, default=3.0)
         pars.add_argument("--gap_y", type=float, default=3.0)
         pars.add_argument("--margin", type=float, default=8.0)
+        pars.add_argument("--page", type=int, default=1)
 
     def effect(self):
         sources = sheet_sources(self.svg)
@@ -115,38 +119,106 @@ class StickerSheet(inkex.EffectExtension):
         gap_x = max(0.0, float(self.options.gap_x)) * mm
         gap_y = max(0.0, float(self.options.gap_y)) * mm
 
-        def layout(columns):
-            return core.grid_layout(total, cell_w, cell_h, area_w, area_h,
-                                    gap_x=gap_x, gap_y=gap_y, columns=columns)
-
         columns = int(self.options.columns)
+        wanted = columns if columns > 0 else (kinds if kinds > 1 else 0)
+        cols, rows, per_page = core.grid_capacity(
+            cell_w, cell_h, area_w, area_h, gap_x, gap_y, wanted)
+        if per_page <= 0 and wanted:
+            cols, rows, per_page = core.grid_capacity(
+                cell_w, cell_h, area_w, area_h, gap_x, gap_y, 0)
+        if per_page <= 0:
+            raise inkex.AbortExtension(
+                "The sticker does not fit on the page area. Reduce the page "
+                "margin or use a larger page."
+            )
+
+        pages = int(math.ceil(total / per_page))
+        # A single sheet is centred by the rows it really uses; when the
+        # copies continue on further pages, every page uses the full grid so
+        # the stickers line up from page to page.
         try:
-            if columns > 0:
-                positions, _, _ = layout(columns)
-            else:
-                # one row per kind looks best; fall back to fitting as many
-                # columns as possible when the kinds do not fit side by side
-                try:
-                    positions, _, _ = layout(kinds if kinds > 1 else 0)
-                except ValueError:
-                    positions, _, _ = layout(0)
+            positions, _, _ = core.grid_layout(
+                total if pages == 1 else per_page,
+                cell_w, cell_h, area_w, area_h,
+                gap_x=gap_x, gap_y=gap_y, columns=cols)
         except ValueError as exc:
             raise inkex.AbortExtension(str(exc))
+        positions = positions[:per_page] if pages > 1 else positions
+        start_page = max(1, int(self.options.page))
+        first_index = start_page - 1
+        last_index = first_index + pages - 1
+        existing = len(self.svg.namedview.get_pages())
+        if last_index >= existing:
+            if not hasattr(self.svg.namedview, "new_page"):
+                raise inkex.AbortExtension(
+                    "Several pages need Inkscape 1.2 or newer"
+                )
+            for index in range(existing, last_index + 1):
+                self.svg.namedview.new_page(
+                    f"{page_x:g}", f"{page_y + index * page_h:g}",
+                    f"{page_w:g}", f"{page_h:g}")
+
+        # Absolute top-left corner of every cell, page by page.
+        cell_origins = []
+        for cell in range(total):
+            page_offset, slot = divmod(cell, per_page)
+            px, py = positions[slot]
+            cell_origins.append((
+                area_x + px,
+                area_y + py + (first_index + page_offset) * page_h,
+            ))
 
         for kind, (elements, box) in enumerate(units):
             left, top, right, bottom = box
             cells = list(range(kind, total, kinds))
             first = cells[0]
-            dx = area_x + positions[first][0] + (cell_w - (right - left)) / 2.0 - left
-            dy = area_y + positions[first][1] + (cell_h - (bottom - top)) / 2.0 - top
+            first_x, first_y = cell_origins[first]
+            dx = first_x + (cell_w - (right - left)) / 2.0 - left
+            dy = first_y + (cell_h - (bottom - top)) / 2.0 - top
             for element in elements:
                 sx.translate(element, dx, dy)
             for cell in cells[1:]:
-                step_x = positions[cell][0] - positions[first][0]
-                step_y = positions[cell][1] - positions[first][1]
+                target_x, target_y = cell_origins[cell]
+                step_x = target_x - first_x
+                step_y = target_y - first_y
                 for element in elements:
                     duplicate = element.duplicate()
                     sx.translate(duplicate, step_x, step_y)
+
+        self._write_sheet_files(document_path, total)
+
+    def _write_sheet_files(self, document_path, total):
+        pages = self.svg.namedview.get_pages()
+        if len(pages) < 2:
+            return
+        rects = []
+        for index in range(len(pages)):
+            try:
+                bb = self.svg.get_page_bbox(index)
+                rects.append((bb.left, bb.top, bb.width, bb.height))
+            except Exception:
+                page = pages[index]
+                rects.append((
+                    float(page.get("x", 0) or 0), float(page.get("y", 0) or 0),
+                    float(page.get("width", 0) or 0),
+                    float(page.get("height", 0) or 0),
+                ))
+        if not document_path:
+            inkex.errormsg(
+                f"{total} stickers on {len(rects)} pages. Save the document "
+                "first to also get one cut-ready SVG per page."
+            )
+            return
+        try:
+            written = sx.write_sheet_files(self.svg, document_path, rects)
+        except OSError as exc:
+            inkex.errormsg(f"Could not write the per-page files: {exc}")
+            return
+        names = ", ".join(path.name for path in written)
+        inkex.errormsg(
+            f"{total} stickers on {len(rects)} pages. "
+            f"Cut-ready files: {names}"
+        )
 
 
 if __name__ == "__main__":

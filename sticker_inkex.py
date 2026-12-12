@@ -267,6 +267,86 @@ def clip_to_path(element, path_data):
     return clip
 
 
+SVG_NS = "http://www.w3.org/2000/svg"
+_INKSCAPE_NS = "http://www.inkscape.org/namespaces/inkscape"
+_SODIPODI_NS = "http://sodipodi.sourceforge.net/DTD/sodipodi-0.0.dtd"
+_NON_DRAWING = {
+    f"{{{SVG_NS}}}{name}" for name in
+    ("defs", "clipPath", "mask", "marker", "pattern", "symbol", "linearGradient",
+     "radialGradient", "filter")
+}
+
+
+def _is_definition(element):
+    node = element.getparent()
+    while node is not None:
+        if node.tag in _NON_DRAWING:
+            return True
+        node = node.getparent()
+    return False
+
+
+def write_sheet_files(svg, document_path, page_rects):
+    """Write one cut-ready SVG per page, next to the document.
+
+    Every drawing on the page is kept; anything that belongs to another page
+    (or lies outside every page) is dropped, so the cutter sees one sheet.
+    """
+    from lxml import etree
+
+    if len(page_rects) < 2:
+        return []
+    document = Path(document_path)
+    data = etree.tostring(svg)
+
+    order = list(svg.iter())
+    boxes = []
+    for element in order:
+        box = None
+        if len(element) == 0 and not _is_definition(element):
+            try:
+                box = element_bbox(element, document_path)
+            except Exception:
+                box = None
+        boxes.append(box)
+
+    written = []
+    page_tag = f"{{{_INKSCAPE_NS}}}page"
+    namedview_tag = f"{{{_SODIPODI_NS}}}namedview"
+    for index, (page_x, page_y, page_w, page_h) in enumerate(page_rects):
+        root = etree.fromstring(data)
+        target = list(root.iter())
+        for position, element in enumerate(target):
+            box = boxes[position] if position < len(boxes) else None
+            if box is None:
+                continue
+            inside = (box[2] > page_x and box[0] < page_x + page_w
+                      and box[3] > page_y and box[1] < page_y + page_h)
+            if not inside:
+                parent = element.getparent()
+                if parent is not None:
+                    parent.remove(element)
+
+        root.set("viewBox",
+                 f"{page_x:g} {page_y:g} {page_w:g} {page_h:g}")
+        namedview = root.find(namedview_tag)
+        if namedview is not None:
+            for old in list(namedview):
+                if old.tag == page_tag:
+                    namedview.remove(old)
+            page = etree.SubElement(namedview, page_tag)
+            page.set("x", f"{page_x:g}")
+            page.set("y", f"{page_y:g}")
+            page.set("width", f"{page_w:g}")
+            page.set("height", f"{page_h:g}")
+
+        target_path = document.parent / f"{document.stem}_sheet{index + 1}.svg"
+        target_path.write_bytes(etree.tostring(
+            root, xml_declaration=True, encoding="UTF-8", standalone=False))
+        written.append(target_path)
+    return written
+
+
 def translate(element, dx, dy):
     """Move an element by (dx, dy) in its parent's coordinate system."""
     if abs(dx) < 1e-9 and abs(dy) < 1e-9:

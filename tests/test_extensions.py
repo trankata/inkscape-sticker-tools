@@ -342,14 +342,53 @@ class ExtensionCase(unittest.TestCase):
         for href, places in expected.items():
             self.assertEqual(sorted(seen[href]), places, href)
 
-    def test_sheet_refuses_more_copies_than_fit(self):
-        result = self.run_extension(
-            "sticker_sheet.py",
-            ["--id=img1", "--copies=200", "--columns=3", "--margin=10"],
-            self.sheet_document(),
+    def test_sheet_fills_following_pages_and_writes_cut_files(self):
+        out = self.load(
+            self.run_extension(
+                "sticker_sheet.py",
+                ["--id=img1", "--id=cut1", "--copies=30", "--gap_x=4",
+                 "--gap_y=4", "--margin=10"],
+                self.sheet_document(),
+            )
         )
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("copies", result.stderr.decode("utf-8", "replace"))
+        self.assertEqual(len(out.namedview.get_pages()), 2)
+        self.assertEqual(len(out.xpath(".//svg:image")), 30)
+        first = self.tmp / "doc_sheet1.svg"
+        second = self.tmp / "doc_sheet2.svg"
+        self.assertTrue(first.exists() and second.exists(), "per-page files missing")
+        for path, count, view in ((first, 24, "0 0 210 297"),
+                                  (second, 6, "0 297 210 297")):
+            root = inkex.load_svg(io.BytesIO(path.read_bytes())).getroot()
+            self.assertEqual(len(root.xpath(".//svg:image")), count, path.name)
+            self.assertEqual(len(self.cut_paths(root)), count, path.name)
+            self.assertEqual(root.get("viewBox"), view, path.name)
+
+    def test_sheet_can_start_from_a_given_page(self):
+        out = self.load(
+            self.run_extension(
+                "sticker_sheet.py",
+                ["--id=img1", "--id=cut1", "--copies=2", "--gap_x=4",
+                 "--gap_y=4", "--margin=10", "--page=2"],
+                self.sheet_document(),
+            )
+        )
+        self.assertEqual(len(out.namedview.get_pages()), 2)
+        for element in out.xpath(".//svg:image"):
+            left, top, right, bottom = self.bbox(element)
+            self.assertGreater(top, 297.0)
+
+    def test_sheet_spreads_many_copies_over_pages(self):
+        out = self.load(
+            self.run_extension(
+                "sticker_sheet.py",
+                ["--id=img1", "--id=cut1", "--copies=50", "--gap_x=4",
+                 "--gap_y=4", "--margin=10"],
+                self.sheet_document(),
+            )
+        )
+        self.assertEqual(len(out.namedview.get_pages()), 3)   # 24 + 24 + 2
+        self.assertEqual(len(out.xpath(".//svg:image")), 50)
+        self.assertTrue((self.tmp / "doc_sheet3.svg").exists())
 
     def test_sheet_ignores_mark_layer_when_repeating(self):
         body = self.sheet_document().replace("</svg>", "")
