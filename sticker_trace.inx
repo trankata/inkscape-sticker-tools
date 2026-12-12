@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<inkscape-extension xmlns="http://www.inkscape.org/namespace/inkscape/extension">
+  <name>Trace Transparent Image</name>
+  <id>org.trankata.sticker.trace</id>
+  <param name="threshold" type="int" min="1" max="255" gui-text="Alpha threshold">128</param>
+  <effect>
+    <object-type>all</object-type>
+    <effects-menu>
+      <submenu name="Sticker Tools"/>
+    </effects-menu>
+  </effect>
+  <script>
+    <command location="inx" interpreter="python">sticker_trace.py</command>
+  </script>
+</inkscape-extension>
