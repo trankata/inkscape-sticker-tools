@@ -74,12 +74,12 @@ def trace_contours(image, svg, document_path, threshold, tolerance, offsets_mm):
         # A photographed/JPEG background leaves pixel noise on the edge; even
         # it out over ~0.35 mm so the cut line stays clean.
         mask = core.smooth_mask(mask, min(4.0, max(0.5, 0.35 * per_mm)))
-        if float(mask.mean()) > 0.97:
+        if core.background_uniformity(im, tolerance) < 0.9:
             inkex.errormsg(
-                "Warning: almost the whole image was treated as artwork, so "
-                "the background was probably not recognised. Raise the "
-                "background tolerance, or use artwork with a plain, uniform "
-                "background."
+                "Warning: the image border is not one plain colour, so the "
+                "background was probably not removed. Use artwork with a "
+                "white or single-colour background, or raise the background "
+                "tolerance."
             )
     mask = core.fill_internal_holes(mask)
 

@@ -122,6 +122,20 @@ class SmoothTests(unittest.TestCase):
         self.assertTrue(np.array_equal(core.smooth_mask(mask, 0), mask))
 
 
+class UniformityTests(unittest.TestCase):
+    def test_plain_background_scores_high(self):
+        img = Image.new("RGB", (20, 20), "white")
+        self.assertAlmostEqual(core.background_uniformity(img), 1.0)
+
+    def test_busy_background_scores_low(self):
+        img = Image.new("RGB", (20, 20), "white")
+        draw = ImageDraw.Draw(img)
+        for y in range(20):
+            for x in range(20):
+                draw.point((x, y), fill=(x * 12, y * 12, 128))
+        self.assertLess(core.background_uniformity(img), 0.9)
+
+
 class ClusterTests(unittest.TestCase):
     def test_overlapping_boxes_join(self):
         boxes = [(0, 0, 10, 10), (5, 5, 15, 15), (30, 0, 40, 10)]

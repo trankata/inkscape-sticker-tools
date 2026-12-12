@@ -50,6 +50,22 @@ def background_colour(image, border=2):
     return np.median(edge, axis=0)
 
 
+def background_uniformity(image, tolerance=16.0, border=2):
+    """Share of border pixels that match the border's median colour."""
+    rgb = np.asarray(image.convert("RGB"), dtype=np.int16)
+    height, width = rgb.shape[:2]
+    reach = max(1, min(int(border), height // 2, width // 2))
+    ring = np.concatenate([
+        rgb[:reach].reshape(-1, 3),
+        rgb[-reach:].reshape(-1, 3),
+        rgb[:, :reach].reshape(-1, 3),
+        rgb[:, -reach:].reshape(-1, 3),
+    ])
+    background = background_colour(image, border)
+    close = np.abs(ring - background).max(axis=1) <= float(tolerance)
+    return float(close.mean())
+
+
 def colour_mask(image, tolerance=16.0, border=2):
     """Ink mask for an image with a plain background.
 
