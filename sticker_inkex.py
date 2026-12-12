@@ -292,7 +292,10 @@ def element_bbox(element, document_path=None):
             max(box[2] for box in boxes),
             max(box[3] for box in boxes),
         )
-    bb = element.bounding_box()
+    try:
+        bb = element.bounding_box()
+    except Exception:
+        bb = None
     return _valid(None if bb is None else (bb.left, bb.top, bb.right, bb.bottom))
 
 

@@ -16,7 +16,8 @@ import sys
 from pathlib import Path
 
 import inkex
-from inkex import Layer, TextElement, Transform
+from inkex import (Group, Image, Layer, ShapeElement, TextElement,
+                   Transform, Use)
 
 HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
@@ -77,15 +78,20 @@ STICKER_ATTR = "data-sticker"
 def document_sources(svg):
     """Every drawable in the document, without the Mark layer.
 
-    Used by "arrange everything", where the selection does not matter.
+    Used by "arrange everything", where the selection does not matter.  Only
+    real drawing elements are taken; the named view, pages, guides, defs and
+    the Mark layer are ignored.
     """
     mark = sx.find_layer(svg, "Mark")
     sources = []
     for element in svg.iterdescendants():
-        if isinstance(element, (Layer, inkex.Group)):
+        if isinstance(element, (Layer, Group)):
             continue
         if isinstance(element, TextElement):
-            sources.append(element)
+            if not sx.is_definition(element):
+                sources.append(element)
+            continue
+        if not isinstance(element, (ShapeElement, Image, Use)):
             continue
         if len(element):
             continue
