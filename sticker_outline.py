@@ -52,13 +52,22 @@ _DRAWABLES = (ShapeElement, Image, Use, TextElement)
 
 
 def _leaves(elements):
-    """Every drawable inside the given elements, groups opened up."""
+    """Every drawable inside the given elements, groups opened up, once each."""
     result = []
-    for element in elements:
-        if isinstance(element, (Layer, Group)):
-            result.extend(_leaves(list(element)))
-        elif isinstance(element, _DRAWABLES):
-            result.append(element)
+    seen = set()
+
+    def walk(items):
+        for element in items:
+            marker = id(element)
+            if marker in seen:
+                continue
+            seen.add(marker)
+            if isinstance(element, (Layer, Group)):
+                walk(list(element))
+            elif isinstance(element, _DRAWABLES):
+                result.append(element)
+
+    walk(elements)
     return result
 
 
@@ -159,7 +168,7 @@ def _render_picture(render_path, png_path, page, dpi, inkscape):
             png_path.unlink(missing_ok=True)
             result = subprocess.run(base + extra, capture_output=True, text=True)
             if png_path.exists():
-                return ""
+                return "inkscape"
             message = ((message + " " if message else "")
                        + (result.stderr or result.stdout or "").strip())
     rsvg = _rsvg_binary()
@@ -170,13 +179,52 @@ def _render_picture(render_path, png_path, page, dpi, inkscape):
              "-o", str(png_path), str(render_path)],
             capture_output=True, text=True)
         if png_path.exists():
-            return ""
+            return "rsvg-convert"
         message = ((message + " " if message else "")
                    + (result.stderr or result.stdout or "").strip())
     return message[-400:]
 
 
 class StickerOutline(inkex.EffectExtension):
+    def _write_log(self, renderer, sources, box, crop, per_px, page):
+        """Write what the last run measured, for support."""
+        layers = []
+        for element in sources:
+            node = element.getparent()
+            while node is not None:
+                if isinstance(node, Layer):
+                    layers.append((node.label or "?").strip())
+                    break
+                node = node.getparent()
+        lines = [
+            "Trace Composition - last run",
+            f"renderer: {renderer if renderer in ('inkscape', 'rsvg-convert') else 'failed'}",
+            f"sources: {len(sources)} drawables",
+            f"text in selection: {self._has_text(sources)}",
+            f"layers: {sorted(set(layers))}",
+            f"box: {', '.join('%.2f' % value for value in box)}",
+            f"page: {', '.join('%.2f' % value for value in page)}",
+            f"crop px: {crop} | mm per px: {per_px:.5f}",
+            "",
+        ]
+        for element in sources[:400]:
+            try:
+                element_box = sx.element_bbox(element, None)
+            except Exception:
+                element_box = None
+            text = " | ".join(
+                (t.text or "").strip() for t in element.xpath(".//svg:tspan")
+            ) or (element.text or "").strip()
+            lines.append(
+                f"- {element.tag_name} id={element.get('id')!r} "
+                f"bbox={tuple(round(v, 1) for v in element_box) if element_box else None}"
+                + (f" text={text[:40]!r}" if text else ""))
+        try:
+            (HERE / "sticker_tools_outline_last_run.txt").write_text(
+                "\n".join(lines) + "\n", encoding="utf-8")
+        except OSError:
+            pass
+
     def _has_text(self, sources):
         for element in sources:
             if isinstance(element, TextElement):
@@ -240,7 +288,8 @@ class StickerOutline(inkex.EffectExtension):
         render_path.write_bytes(inkex.etree.tostring(render))
         png_path = temporary / "render.png"
         try:
-            message = _render_picture(render_path, png_path, page, dpi, inkscape)
+            renderer = _render_picture(render_path, png_path, page, dpi, inkscape)
+            message = renderer
             if not png_path.exists():
                 raise inkex.AbortExtension(
                     "Could not render the composition"
@@ -267,6 +316,8 @@ class StickerOutline(inkex.EffectExtension):
                 "The composition is not on the first page"
             )
         mask = full[top:bottom, left:right]
+        self._write_log(renderer, sources, box, (left, top, right, bottom),
+                        per_px_x, page)
         size = (right - left, bottom - top)
         x0 = page[0] + left * per_px_x
         y0 = page[1] + top * per_px_y
