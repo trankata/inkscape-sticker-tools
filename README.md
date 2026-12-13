@@ -83,7 +83,8 @@ beneath the artwork and never reaches the cutter.
 ### 2. Trace Composition (outer outline)
 
 Puts **one** cutting contour around everything you select — vectors, pictures
-and text together — and, if you want, a printed background under the whole
+and text together (a selected group or layer is opened up, so its whole content
+counts) — and, if you want, a printed background under the whole
 composition. The composition itself is left as it is, so it keeps its effects
 and layers.
 

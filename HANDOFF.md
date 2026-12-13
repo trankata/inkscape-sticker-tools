@@ -90,9 +90,10 @@ PYTHONPATH=/usr/share/inkscape/extensions \
 - Hidden layers/objects do not count as page content (a hidden source-image
   layer used to keep empty pages alive).
 - `--export-area=x0:y0:x1:y1` on the CLI returns empty images in this Inkscape
-  build; the outline command uses `--query-all` plus `--export-id` instead, and
-  it absolutises relative picture links because the render copy lives in a temp
-  folder.
+  build, and calling `inkscape` from inside Inkscape died with a `Gio::Error`.
+  Trace Composition therefore renders with `rsvg-convert` (Inkscape CLI is only
+  a fallback), keeps the document's own canvas and crops the page render, and
+  inlines linked pictures (rsvg will not load `file:` links).
 
 ## Ideas not built yet
 

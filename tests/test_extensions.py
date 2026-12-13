@@ -917,7 +917,32 @@ class ExtensionCase(unittest.TestCase):
             'xlink:href="blob.png"/></g>'
         )
 
-    @unittest.skipUnless(shutil.which("inkscape"), "needs the inkscape command")
+    @unittest.skipUnless(shutil.which("inkscape") or shutil.which("rsvg-convert"),
+                         "needs inkscape or rsvg-convert")
+    def test_outline_opens_a_selected_group(self):
+        svg = svg_document(
+            '<g inkscape:groupmode="layer" inkscape:label="Print">'
+            '<g id="composition">'
+            '<circle id="ring" cx="60" cy="70" r="30" style="fill:#3366cc"/>'
+            '<image id="img1" x="100" y="40" width="40" height="40" '
+            'xlink:href="blob.png"/></g></g>'
+        )
+        out = self.load(
+            self.run_extension(
+                "sticker_outline.py",
+                ["--id=composition", "--cut=true", "--cut_offset=1"],
+                svg,
+            )
+        )
+        cuts = self.cut_paths(out)
+        self.assertEqual(len(cuts), 1)
+        cut = self.bbox(cuts[0])
+        ink = self.ink_bbox(100.0, 40.0, 40.0, 40.0)
+        self.assertAlmostEqual(cut[0], min(30.0, ink[0]) - 1.0, delta=1.5)
+        self.assertAlmostEqual(cut[2], max(90.0, ink[2]) + 1.0, delta=1.5)
+
+    @unittest.skipUnless(shutil.which("inkscape") or shutil.which("rsvg-convert"),
+                         "needs inkscape or rsvg-convert")
     def test_outline_wraps_the_whole_composition(self):
         out = self.load(
             self.run_extension(
@@ -958,7 +983,8 @@ class ExtensionCase(unittest.TestCase):
         self.assertEqual(len(markers), 1)
         self.assertIsNotNone(cuts[0].get("data-sticker"))
 
-    @unittest.skipUnless(shutil.which("inkscape"), "needs the inkscape command")
+    @unittest.skipUnless(shutil.which("inkscape") or shutil.which("rsvg-convert"),
+                         "needs inkscape or rsvg-convert")
     def test_outline_needs_a_selection(self):
         result = self.run_extension(
             "sticker_outline.py", ["--cut=true"], self.outline_document())

@@ -48,6 +48,20 @@ def _rsvg_binary():
     return None
 
 
+_DRAWABLES = (ShapeElement, Image, Use, TextElement)
+
+
+def _leaves(elements):
+    """Every drawable inside the given elements, groups opened up."""
+    result = []
+    for element in elements:
+        if isinstance(element, (Layer, Group)):
+            result.extend(_leaves(list(element)))
+        elif isinstance(element, _DRAWABLES):
+            result.append(element)
+    return result
+
+
 def _source_bbox(sources, document_path):
     """Union of the sources' boxes in user units, with a little padding."""
     boxes = []
@@ -174,6 +188,7 @@ class StickerOutline(inkex.EffectExtension):
                 "program ('inkscape') on the PATH"
             )
         sources, in_mark = sheet_sources(self.svg)
+        sources = _leaves(sources)          # a selected group means its parts
         if not sources:
             raise inkex.AbortExtension(
                 "Select the whole composition (vectors, pictures, text) to "
