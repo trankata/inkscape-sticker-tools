@@ -27,12 +27,19 @@ jobs:
       - run: sudo add-apt-repository -y ppa:inkscape.dev/stable
       - run: sudo apt-get update && sudo apt-get install -y potrace inkscape
       - run: inkscape --version
-      - run: python3 -m pip install --upgrade pip numpy scipy pillow lxml
-      - run: |
-          PYTHONPATH=/usr/share/inkscape/extensions python3 -c "
-          import sys, lxml, PIL, numpy, scipy, inkex
-          print('python', sys.version.split()[0])
-          print('inkex from', inkex.__file__)
-          print('lxml', lxml.__version__)
-          "
+      # inkex itself imports lxml, cssselect, tinycss2 and numpy
+      - run: python3 -m pip install --upgrade pip numpy scipy pillow lxml cssselect tinycss2
+      - name: Report the environment (never fails the job)
+        run: |
+          PYTHONPATH=/usr/share/inkscape/extensions python3 - <<'PY'
+          import sys
+          print("python", sys.version.split()[0])
+          for name in ("lxml", "cssselect", "tinycss2", "PIL", "numpy", "scipy", "inkex"):
+              try:
+                  module = __import__(name)
+                  print("ok  ", name, getattr(module, "__version__", ""),
+                        getattr(module, "__file__", ""))
+              except Exception as exc:
+                  print("FAIL", name, type(exc).__name__, exc)
+          PY
       - run: PYTHONPATH=/usr/share/inkscape/extensions python3 -m unittest discover -s tests -p 'test_extensions.py' -v
