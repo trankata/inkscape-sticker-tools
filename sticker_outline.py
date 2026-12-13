@@ -160,11 +160,14 @@ class StickerOutline(inkex.EffectExtension):
             ]
             # while this extension runs inside Inkscape, a plain second call can
             # be handed to the running window and return without doing anything
+            env = {key: value for key, value in os.environ.items()
+                   if not key.startswith(("INKSCAPE_", "SELF_"))}
             attempt = subprocess.run(
                 command + [f"--app-id-tag=sticker-outline-{os.getpid()}"],
-                capture_output=True, text=True)
+                capture_output=True, text=True, env=env)
             if not png_path.exists():
-                attempt = subprocess.run(command, capture_output=True, text=True)
+                attempt = subprocess.run(command, capture_output=True, text=True,
+                                         env=env)
             if not png_path.exists():
                 message = (attempt.stderr or attempt.stdout or "").strip()
                 raise inkex.AbortExtension(
