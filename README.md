@@ -96,7 +96,9 @@ and layers.
 | Smooth the outline (mm) | Evens out the traced edge. |
 
 Filters (drop shadows) are switched off while the outline is measured, so a
-shadow does not enlarge the contour. Pictures with a painted background join
+shadow does not enlarge the contour. The document is not reorganised for that:
+everything outside the selection is hidden in a throw-away copy, so clip paths
+and masks keep working and the contour follows what really shows. Pictures with a painted background join
 the outline as their rectangle — trace those separately, or remove their
 background first. The command needs Inkscape's command line program
 (`inkscape`) on the PATH.

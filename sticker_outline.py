@@ -14,7 +14,8 @@ from pathlib import Path as FilePath
 
 import inkex
 import numpy as np
-from inkex import Group, Image, Path as SvgPath, PathElement, Transform
+from inkex import (Group, Image, Layer, Path as SvgPath, PathElement,
+                   ShapeElement, TextElement, Transform, Use)
 from PIL import Image as PILImage
 
 HERE = FilePath(__file__).resolve().parent
@@ -55,39 +56,49 @@ def _absolute_image_paths(root, document_path):
             element.attrib.pop(sx.SODIPODI_ABSREF, None)
 
 
-def _copy_of(svg, sources, document_path=None):
-    """A detached copy of the document with the sources in one group."""
+def _render_copy(svg, sources, document_path):
+    """A copy of the document showing only the sources, unchanged otherwise.
+
+    Nothing is moved or re-grouped: moving elements would break clip paths and
+    masks that point at them, so the rest is simply hidden instead.
+    """
     data = inkex.etree.tostring(svg)
     root = inkex.load_svg(io.BytesIO(data)).getroot()
-    by_id = {element.get("id"): element for element in root.iterdescendants()
-             if element.get("id")}
-    copies = [by_id[element.get("id")] for element in sources
-              if element.get("id") in by_id]
-    wrap_id = root.get_unique_id("outline-source")
-    wrap = Group()
-    wrap.set("id", wrap_id)
-    for element in copies:
-        element.transform = element.composed_transform()
-        element.attrib.pop("filter", None)
-        style = element.get("style")
-        if style and "filter:" in style:
-            element.set("style", ";".join(
-                part for part in style.split(";")
-                if part and not part.strip().startswith("filter")))
-        wrap.append(element)
-    root.append(wrap)
+    selected = {element.get("id") for element in sources if element.get("id")}
+
+    for element in root.iterdescendants():
+        if isinstance(element, (Group, Layer)):
+            continue
+        if not isinstance(element, (ShapeElement, Image, Use, TextElement)):
+            continue
+        if sx.is_definition(element):
+            continue
+        if element.get("id") in selected:
+            element.attrib.pop("filter", None)
+            style = element.get("style")
+            if style and "filter:" in style:
+                element.set("style", ";".join(
+                    part for part in style.split(";")
+                    if part and not part.strip().startswith("filter")))
+        else:
+            style = element.get("style") or ""
+            element.set("style", style.rstrip(";") + ";display:none")
+
     _absolute_image_paths(root, document_path)
-    return root, wrap_id
+    return root
 
 
-def _query_bbox(inkscape, path, element_id):
-    """The object's box in user units, as Inkscape itself sees it."""
+def _query_drawing_bbox(inkscape, path):
+    """The drawing box of the document (which holds only the sources)."""
     result = subprocess.run([inkscape, str(path), "--query-all"],
                             capture_output=True, text=True, check=True)
     for line in result.stdout.splitlines():
         parts = line.strip().split(",")
-        if len(parts) == 5 and parts[0] == element_id:
-            x, y, width, height = (float(value) for value in parts[1:])
+        if len(parts) == 5:
+            try:
+                x, y, width, height = (float(value) for value in parts[1:])
+            except ValueError:
+                continue
             return (x / PX96_PER_MM, y / PX96_PER_MM,
                     width / PX96_PER_MM, height / PX96_PER_MM)
     raise inkex.AbortExtension(
@@ -135,18 +146,17 @@ class StickerOutline(inkex.EffectExtension):
         cut_offset = max(0.0, float(self.options.cut_offset))
 
         document_path = sx.document_path(self)
-        render, wrap_id = _copy_of(self.svg, sources, document_path)
+        render = _render_copy(self.svg, sources, document_path)
         temporary = FilePath(tempfile.mkdtemp(prefix="sticker-outline-"))
         render_path = temporary / "render.svg"
         render_path.write_bytes(inkex.etree.tostring(render))
         png_path = temporary / "render.png"
         try:
-            x0, y0, width, height = _query_bbox(inkscape, render_path, wrap_id)
+            x0, y0, width, height = _query_drawing_bbox(inkscape, render_path)
             subprocess.run([
-                inkscape, str(render_path), f"--export-id={wrap_id}",
-                "--export-id-only", "--export-type=png",
-                f"--export-filename={png_path}", f"--export-dpi={dpi}",
-                "--export-background-opacity=0",
+                inkscape, str(render_path), "--export-type=png",
+                f"--export-filename={png_path}", "--export-area-drawing",
+                f"--export-dpi={dpi}", "--export-background-opacity=0",
             ], capture_output=True, check=True)
             with PILImage.open(png_path) as image:
                 alpha = image.convert("RGBA").getchannel("A")
