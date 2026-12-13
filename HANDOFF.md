@@ -7,7 +7,6 @@ Three commands under **Extensions → Sticker Tools**:
 | Command | Purpose |
 |---|---|
 | Trace Image (PNG / JPG) | turns artwork into a sticker: red contour in `Cut`, optional printed background, rotation/scale aware, optional split of a sheet into separate stickers |
-| Trace Composition (outer outline) | one contour around a mixed composition (vectors + pictures + text), with an optional printed background |
 | Equal Size (normalize heights) | scales pictures or whole stickers to one height (or width) |
 | Sticker Sheet | arranges stickers on pages with exact gaps, balanced pages, one cut-ready SVG per page |
 
@@ -51,7 +50,6 @@ sticker_core.py     pure geometry/image helpers (masks, offsets, packing)
 sticker_inkex.py    inkex glue (bboxes, images, pages, per-page file writer)
 sticker_trace.py    Trace Image            (+ .inx)
 sticker_size.py     Equal Size             (+ .inx)
-sticker_outline.py  Trace Composition      (+ .inx)
 sticker_sheet.py    Sticker Sheet          (+ .inx)
 tests/              43 unit + 35 end-to-end tests
 install.sh          copies *.py/*.inx into ~/.config/inkscape/extensions/sticker_tools/
@@ -89,11 +87,6 @@ PYTHONPATH=/usr/share/inkscape/extensions \
   threw every turned sticker outside the pages.
 - Hidden layers/objects do not count as page content (a hidden source-image
   layer used to keep empty pages alive).
-- `--export-area=x0:y0:x1:y1` on the CLI returns empty images in this Inkscape
-  build, and calling `inkscape` from inside Inkscape died with a `Gio::Error`.
-  Trace Composition therefore renders with `rsvg-convert` (Inkscape CLI is only
-  a fallback), keeps the document's own canvas and crops the page render, and
-  inlines linked pictures (rsvg will not load `file:` links).
 
 ## Ideas not built yet
 

@@ -7,7 +7,6 @@ Skipped when Inkscape's inkex module cannot be imported.
 import io
 import math
 import os
-import shutil
 import sys
 import tempfile
 import unittest
@@ -905,91 +904,74 @@ class ExtensionCase(unittest.TestCase):
         self.assertAlmostEqual(boxes[0][3] - boxes[0][1], 40.0, delta=0.3)
         self.assertAlmostEqual(boxes[0][2] - boxes[0][0], 40.0, delta=0.3)
 
-    # --- composition outline -------------------------------------------
+    # --- equal size ----------------------------------------------------
 
-    def outline_document(self):
+    def size_document(self):
         return svg_document(
-            '<g inkscape:groupmode="layer" inkscape:label="Print">'
-            '<circle id="ring" cx="60" cy="70" r="30" '
-            'style="fill:#3366cc"/></g>'
-            '<g inkscape:groupmode="layer" inkscape:label="Art">'
-            '<image id="img1" x="100" y="40" width="40" height="40" '
+            '<g inkscape:groupmode="layer" inkscape:label="Layer 1">'
+            '<image id="img1" x="20" y="30" width="40" height="40" '
+            'xlink:href="blob.png"/>'
+            '<image id="img2" x="100" y="30" width="80" height="40" '
             'xlink:href="blob.png"/></g>'
+            '<g inkscape:groupmode="layer" inkscape:label="Cut">'
+            '<path id="cut1" d="M 20,30 L 60,30 L 60,70 L 20,70 Z" '
+            'style="fill:none;stroke:#ff0000;stroke-width:2"/>'
+            '<path id="cut2" d="M 100,30 L 180,30 L 180,70 L 100,70 Z" '
+            'style="fill:none;stroke:#ff0000;stroke-width:2"/></g>'
         )
 
-    @unittest.skipUnless(shutil.which("inkscape") or shutil.which("rsvg-convert"),
-                         "needs inkscape or rsvg-convert")
-    def test_outline_opens_a_selected_group(self):
+    def test_equal_size_makes_cut_heights_match(self):
+        out = self.load(
+            self.run_extension(
+                "sticker_size.py",
+                ["--id=img1", "--id=cut1", "--id=img2", "--id=cut2",
+                 "--mode=height", "--target=50", "--measure=auto",
+                 "--align=bottom"],
+                self.size_document(),
+            )
+        )
+        boxes = sorted(self.bbox(path) for path in self.cut_paths(out))
+        self.assertEqual(len(boxes), 2)
+        for box in boxes:
+            self.assertAlmostEqual(box[3] - box[1], 50.0, delta=0.4)
+        self.assertAlmostEqual(boxes[0][3], boxes[1][3], delta=0.4)
+        self.assertAlmostEqual(boxes[0][2] - boxes[0][0], 50.0, delta=0.6)
+        self.assertAlmostEqual(boxes[1][2] - boxes[1][0], 100.0, delta=1.0)
+        for path in self.cut_paths(out):
+            self.assertIn("stroke-width", path.get("style"))
+
+    def test_equal_size_measures_the_artwork_of_a_picture_with_background(self):
+        import sticker_size
+        write_photo(self.tmp / "photo.jpg")
         svg = svg_document(
-            '<g inkscape:groupmode="layer" inkscape:label="Print">'
-            '<g id="composition">'
-            '<circle id="ring" cx="60" cy="70" r="30" style="fill:#3366cc"/>'
-            '<image id="img1" x="100" y="40" width="40" height="40" '
-            'xlink:href="blob.png"/></g></g>'
+            '<image id="img1" x="10" y="20" width="100" height="100" '
+            'xlink:href="photo.jpg"/>'
         )
         out = self.load(
             self.run_extension(
-                "sticker_outline.py",
-                ["--id=composition", "--cut=true", "--cut_offset=1"],
+                "sticker_size.py",
+                ["--id=img1", "--mode=height", "--target=50", "--measure=auto"],
                 svg,
             )
         )
-        cuts = self.cut_paths(out)
-        self.assertEqual(len(cuts), 1)
-        cut = self.bbox(cuts[0])
-        ink = self.ink_bbox(100.0, 40.0, 40.0, 40.0)
-        self.assertAlmostEqual(cut[0], min(30.0, ink[0]) - 1.0, delta=1.5)
-        self.assertAlmostEqual(cut[2], max(90.0, ink[2]) + 1.0, delta=1.5)
+        image = out.xpath(".//svg:image")[0]
+        box = sticker_size._image_ink_box(image, str(self.tmp / "doc.svg"))
+        self.assertAlmostEqual(box[3] - box[1], 50.0, delta=0.8)
+        self.assertAlmostEqual(box[2] - box[0], 62.5, delta=1.2)
 
-    @unittest.skipUnless(shutil.which("inkscape") or shutil.which("rsvg-convert"),
-                         "needs inkscape or rsvg-convert")
-    def test_outline_wraps_the_whole_composition(self):
+    def test_equal_size_can_leave_smaller_pictures_alone(self):
         out = self.load(
             self.run_extension(
-                "sticker_outline.py",
-                ["--id=ring", "--id=img1", "--cut=true", "--cut_offset=1",
-                 "--bg=true", "--bg_offset=4", "--bg_color=#ffffff",
-                 "--smooth=0.35"],
-                self.outline_document(),
+                "sticker_size.py",
+                ["--id=img1", "--id=cut1", "--mode=height", "--target=500",
+                 "--never_enlarge=true"],
+                self.size_document(),
             )
         )
-        cuts = self.cut_paths(out)
-        self.assertEqual(len(cuts), 1)
-        cut = self.bbox(cuts[0])
-        # the union of the circle and the picture's ink, grown by 1 mm
-        ink = self.ink_bbox(100.0, 40.0, 40.0, 40.0)
-        left = min(30.0, ink[0]) - 1.0
-        top = min(40.0, ink[1]) - 1.0
-        right = max(90.0, ink[2]) + 1.0
-        bottom = max(100.0, ink[3]) + 1.0
-        self.assertAlmostEqual(cut[0], left, delta=1.5)
-        self.assertAlmostEqual(cut[1], top, delta=1.5)
-        self.assertAlmostEqual(cut[2], right, delta=1.5)
-        self.assertAlmostEqual(cut[3], bottom, delta=1.5)
-        # the printed background is 3 mm wider than the cut on every side
-        layer = sx.find_layer(out, "Print")
-        backgrounds = [el for el in layer
-                       if el.tag_name == "path"
-                       and "fill:#ffffff" in (el.get("style") or "").replace(" ", "")]
-        self.assertEqual(len(backgrounds), 1)
-        background = self.bbox(backgrounds[0])
-        for got, expected in zip(background,
-                                 (cut[0] - 3.0, cut[1] - 3.0,
-                                  cut[2] + 3.0, cut[3] + 3.0)):
-            self.assertAlmostEqual(got, expected, delta=1.0)
-        # the parts are marked so the sheet keeps them together
-        markers = {el.get("data-sticker") for el in out.iterdescendants()
-                   if el.get("data-sticker")}
-        self.assertEqual(len(markers), 1)
-        self.assertIsNotNone(cuts[0].get("data-sticker"))
+        boxes = [self.bbox(path) for path in self.cut_paths(out)]
+        self.assertAlmostEqual(boxes[0][3] - boxes[0][1], 40.0, delta=0.3)
+        self.assertAlmostEqual(boxes[0][2] - boxes[0][0], 40.0, delta=0.3)
 
-    @unittest.skipUnless(shutil.which("inkscape") or shutil.which("rsvg-convert"),
-                         "needs inkscape or rsvg-convert")
-    def test_outline_needs_a_selection(self):
-        result = self.run_extension(
-            "sticker_outline.py", ["--cut=true"], self.outline_document())
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn(b"Select the whole composition", result.stderr)
 
     def test_sheet_can_put_pages_below(self):
         out = self.load(

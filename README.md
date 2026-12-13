@@ -1,14 +1,12 @@
 # Inkscape Sticker Tools
 
-Three Inkscape extensions for preparing die-cut stickers:
+Two Inkscape extensions for preparing die-cut stickers:
 
 1. **Trace Image (PNG / JPG)** – traces the outline of transparent PNG/WebP
    artwork (by alpha) or of opaque images such as JPG (by removing the plain
    background): a red cutting contour in a `Cut` layer, plus an optional
    printed background offset (bleed) under the image.
-2. **Equal Size (normalize heights)** – scales pictures or finished stickers
-   to one height (or width), keeping their proportions.
-3. **Sticker Sheet** – arranges the stickers on pages with exact gaps, ready
+2. **Sticker Sheet** – arranges the stickers on pages with exact gaps, ready
    for the SkyCut D24 extension.
 
 Both keep the conventions of
@@ -80,33 +78,7 @@ place — the contours follow the image's own transform. The printed background
 is inserted directly **under** the image in the same layer, so it prints
 beneath the artwork and never reaches the cutter.
 
-### 2. Trace Composition (outer outline)
-
-Puts **one** cutting contour around everything you select — vectors, pictures
-and text together (a selected group or layer is opened up, so its whole content
-counts) — and, if you want, a printed background under the whole
-composition. The composition itself is left as it is, so it keeps its effects
-and layers.
-
-| Option | Meaning |
-|---|---|
-| Cut contour / Cut offset (mm) | The red contour in `Cut`, grown by the offset from the outer edge. |
-| Printed background + offset + colour | One shape under the whole composition: printed, never cut. Keep it wider than the cut offset. |
-| Fill inner holes | Closes inner openings (letter O, a handle). Off keeps them open. |
-| Render detail (dpi) | How finely the composition is rendered before tracing; 600 is a good balance. |
-| Smooth the outline (mm) | Evens out the traced edge. |
-
-Filters (drop shadows) are switched off while the outline is measured, so a
-shadow does not enlarge the contour. The document is not reorganised for that:
-everything outside the selection is hidden in a throw-away copy, so clip paths
-and masks keep working and the contour follows what really shows. Pictures with a painted background join
-the outline as their rectangle — trace those separately, or remove their
-background first. The command needs Inkscape's command line program
-(`inkscape`) on the PATH — or `rsvg-convert` as a fallback. Inkscape itself renders the
-composition when it can, because it keeps the fonts and effects exactly as on
-screen; `rsvg-convert` may pick a different font for text.
-
-### 3. Equal Size (normalize heights)
+### 2. Equal Size (normalize heights)
 
 Makes the selected pictures or stickers the same height (or width), keeping
 their proportions. Run it before tracing to get equal artwork (then the cut
@@ -127,7 +99,7 @@ background stay around the artwork, and the cut stroke goes back to 0.25 mm.
 Every run writes what it measured and the factor it used to
 `sticker_tools_size_last_run.txt` next to the extension.
 
-### 4. Sticker Sheet
+### 3. Sticker Sheet
 
 1. Select **only the stickers that this page should hold** — artwork, red
    `Cut` contour and printed background together (a rubber-band selection
@@ -164,7 +136,7 @@ continues there. Copies keep their layers: contours stay in `Cut`, printed
 backgrounds stay under their artwork, and the `data-sticker` marker keeps the
 parts of a sticker together.
 
-### 5. Cut
+### 4. Cut
 
 Run **Extensions → SkyCutD24 Tools → SkyCut D24 [v5 FIXED]** on the sheet.
 Red is cut last. If you need L-shaped registration marks, use SkyCut's
