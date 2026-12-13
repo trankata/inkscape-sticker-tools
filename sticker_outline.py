@@ -153,11 +153,24 @@ class StickerOutline(inkex.EffectExtension):
         png_path = temporary / "render.png"
         try:
             x0, y0, width, height = _query_drawing_bbox(inkscape, render_path)
-            subprocess.run([
+            command = [
                 inkscape, str(render_path), "--export-type=png",
                 f"--export-filename={png_path}", "--export-area-drawing",
                 f"--export-dpi={dpi}", "--export-background-opacity=0",
-            ], capture_output=True, check=True)
+            ]
+            # while this extension runs inside Inkscape, a plain second call can
+            # be handed to the running window and return without doing anything
+            attempt = subprocess.run(
+                command + [f"--app-id-tag=sticker-outline-{os.getpid()}"],
+                capture_output=True, text=True)
+            if not png_path.exists():
+                attempt = subprocess.run(command, capture_output=True, text=True)
+            if not png_path.exists():
+                message = (attempt.stderr or attempt.stdout or "").strip()
+                raise inkex.AbortExtension(
+                    "Inkscape could not render the composition"
+                    + (": " + message[-400:] if message else "")
+                )
             with PILImage.open(png_path) as image:
                 alpha = image.convert("RGBA").getchannel("A")
                 mask = np.asarray(alpha) > 8
