@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import base64
 import io
 import os
 import shutil
@@ -39,8 +40,38 @@ def _inkscape_binary():
     return None
 
 
-def _absolute_image_paths(root, document_path):
-    """Point relative picture links at real files so a copy still renders."""
+def _rsvg_binary():
+    for name in ("rsvg-convert", "rsvg-convert.exe"):
+        found = shutil.which(name)
+        if found:
+            return found
+    return None
+
+
+def _source_bbox(sources, document_path):
+    """Union of the sources' boxes in user units, with a little padding."""
+    boxes = []
+    for element in sources:
+        box = None
+        if isinstance(element, Image):
+            box = sx.image_visible_box(element, document_path)
+        if box is None:
+            box = sx.element_bbox(element, document_path)
+        if box is not None and box[2] > box[0] and box[3] > box[1]:
+            boxes.append(box)
+    if not boxes:
+        return None
+    pad = 3.0
+    return (min(b[0] for b in boxes) - pad, min(b[1] for b in boxes) - pad,
+            max(b[2] for b in boxes) + pad, max(b[3] for b in boxes) + pad)
+
+
+_MIMES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+          ".webp": "image/webp", ".gif": "image/gif"}
+
+
+def _embed_images(root, document_path):
+    """Inline linked pictures so the render copy needs no other files."""
     if not document_path:
         return
     base = FilePath(document_path).parent
@@ -48,12 +79,19 @@ def _absolute_image_paths(root, document_path):
         if not isinstance(element, Image):
             continue
         href = sx.image_href(element)
-        if not href or href.startswith(("data:", "file:", "/", "http:", "https:")):
+        if not href or href.startswith("data:"):
             continue
-        target = (base / href).resolve()
-        if target.exists():
-            element.set(sx.XLINK_HREF, target.as_uri())
-            element.attrib.pop(sx.SODIPODI_ABSREF, None)
+        target = FilePath(href)
+        if href.startswith("file:"):
+            target = FilePath(href[5:])
+        elif not target.is_absolute():
+            target = (base / href).resolve()
+        if not target.is_file():
+            continue
+        mime = _MIMES.get(target.suffix.lower(), "image/png")
+        payload = base64.b64encode(target.read_bytes()).decode("ascii")
+        element.set(sx.XLINK_HREF, f"data:{mime};base64,{payload}")
+        element.attrib.pop(sx.SODIPODI_ABSREF, None)
 
 
 def _render_copy(svg, sources, document_path):
@@ -84,26 +122,36 @@ def _render_copy(svg, sources, document_path):
             style = element.get("style") or ""
             element.set("style", style.rstrip(";") + ";display:none")
 
-    _absolute_image_paths(root, document_path)
+    _embed_images(root, document_path)
     return root
 
 
-def _query_drawing_bbox(inkscape, path):
-    """The drawing box of the document (which holds only the sources)."""
-    result = subprocess.run([inkscape, str(path), "--query-all"],
-                            capture_output=True, text=True, check=True)
-    for line in result.stdout.splitlines():
-        parts = line.strip().split(",")
-        if len(parts) == 5:
-            try:
-                x, y, width, height = (float(value) for value in parts[1:])
-            except ValueError:
-                continue
-            return (x / PX96_PER_MM, y / PX96_PER_MM,
-                    width / PX96_PER_MM, height / PX96_PER_MM)
-    raise inkex.AbortExtension(
-        "Inkscape could not measure the composition; nothing to outline"
-    )
+def _render_picture(render_path, png_path, page, dpi, inkscape):
+    """Render the page; rsvg-convert first, Inkscape as a fallback."""
+    pixel_w = max(1, int(round(page[2] / 25.4 * dpi)))
+    pixel_h = max(1, int(round(page[3] / 25.4 * dpi)))
+    rsvg = _rsvg_binary()
+    if rsvg:
+        result = subprocess.run(
+            [rsvg, "-w", str(pixel_w), "-h", str(pixel_h),
+             "-o", str(png_path), str(render_path)],
+            capture_output=True, text=True)
+        if png_path.exists():
+            return ""
+        message = (result.stderr or result.stdout or "").strip()
+    else:
+        message = ""
+    if inkscape:
+        result = subprocess.run(
+            [inkscape, str(render_path), "--export-type=png",
+             f"--export-filename={png_path}", "--export-area-page",
+             f"--export-dpi={dpi}", "--export-background-opacity=0"],
+            capture_output=True, text=True)
+        if png_path.exists():
+            return ""
+        message = ((message + " " if message else "")
+                   + (result.stderr or result.stdout or "").strip())
+    return message[-400:]
 
 
 class StickerOutline(inkex.EffectExtension):
@@ -120,10 +168,10 @@ class StickerOutline(inkex.EffectExtension):
 
     def effect(self):
         inkscape = _inkscape_binary()
-        if inkscape is None:
+        if inkscape is None and _rsvg_binary() is None:
             raise inkex.AbortExtension(
-                "This command needs Inkscape's command line program "
-                "('inkscape') on the PATH"
+                "This command needs 'rsvg-convert' or Inkscape's command line "
+                "program ('inkscape') on the PATH"
             )
         sources, in_mark = sheet_sources(self.svg)
         if not sources:
@@ -146,40 +194,48 @@ class StickerOutline(inkex.EffectExtension):
         cut_offset = max(0.0, float(self.options.cut_offset))
 
         document_path = sx.document_path(self)
+        box = _source_bbox(sources, document_path)
+        if box is None:
+            raise inkex.AbortExtension("The selection has no visible size")
         render = _render_copy(self.svg, sources, document_path)
+        page = sx.page_rect(self.svg, 0)
         temporary = FilePath(tempfile.mkdtemp(prefix="sticker-outline-"))
         render_path = temporary / "render.svg"
         render_path.write_bytes(inkex.etree.tostring(render))
         png_path = temporary / "render.png"
         try:
-            x0, y0, width, height = _query_drawing_bbox(inkscape, render_path)
-            command = [
-                inkscape, str(render_path), "--export-type=png",
-                f"--export-filename={png_path}", "--export-area-drawing",
-                f"--export-dpi={dpi}", "--export-background-opacity=0",
-            ]
-            # while this extension runs inside Inkscape, a plain second call can
-            # be handed to the running window and return without doing anything
-            env = {key: value for key, value in os.environ.items()
-                   if not key.startswith(("INKSCAPE_", "SELF_"))}
-            attempt = subprocess.run(
-                command + [f"--app-id-tag=sticker-outline-{os.getpid()}"],
-                capture_output=True, text=True, env=env)
+            message = _render_picture(render_path, png_path, page, dpi, inkscape)
             if not png_path.exists():
-                attempt = subprocess.run(command, capture_output=True, text=True,
-                                         env=env)
-            if not png_path.exists():
-                message = (attempt.stderr or attempt.stdout or "").strip()
                 raise inkex.AbortExtension(
-                    "Inkscape could not render the composition"
-                    + (": " + message[-400:] if message else "")
+                    "Could not render the composition"
+                    + (": " + message if message else
+                       " (install rsvg-convert or check Inkscape)")
                 )
             with PILImage.open(png_path) as image:
-                alpha = image.convert("RGBA").getchannel("A")
-                mask = np.asarray(alpha) > 8
-                size = image.size
+                full = np.asarray(image.convert("RGBA").getchannel("A")) > 8
         finally:
-            shutil.rmtree(temporary, ignore_errors=True)
+            if not os.environ.get("STICKER_OUTLINE_KEEP"):
+                shutil.rmtree(temporary, ignore_errors=True)
+            else:
+                inkex.errormsg(f"debug: kept {temporary}")
+
+        # crop the page render to the composition, keeping the page's scale
+        per_px_x = page[2] / full.shape[1]
+        per_px_y = page[3] / full.shape[0]
+        left = int(max(0, np.floor((box[0] - page[0]) / per_px_x)))
+        top = int(max(0, np.floor((box[1] - page[1]) / per_px_y)))
+        right = int(min(full.shape[1], np.ceil((box[2] - page[0]) / per_px_x)))
+        bottom = int(min(full.shape[0], np.ceil((box[3] - page[1]) / per_px_y)))
+        if right <= left or bottom <= top:
+            raise inkex.AbortExtension(
+                "The composition is not on the first page"
+            )
+        mask = full[top:bottom, left:right]
+        size = (right - left, bottom - top)
+        x0 = page[0] + left * per_px_x
+        y0 = page[1] + top * per_px_y
+        width = size[0] * per_px_x
+        height = size[1] * per_px_y
         if not mask.any():
             raise inkex.AbortExtension("The composition is empty; nothing to trace")
 

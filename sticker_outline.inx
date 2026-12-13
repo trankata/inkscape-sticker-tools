@@ -8,7 +8,9 @@ select — vectors, pictures and text together — and, if you want, a printed
 background under the whole composition.
 The composition itself is left as it is.
 “Fill holes” closes inner openings (letter O, a handle); leave it off to keep
-them.</param>
+them.
+Needs rsvg-convert (librsvg) or Inkscape's command line program to render the
+composition; filters are ignored so shadows do not enlarge the outline.</param>
 
   <param name="cut" type="bool" gui-text="Cut contour">true</param>
   <param name="cut_offset" type="float" min="0" max="50" precision="1"
