@@ -299,6 +299,39 @@ def element_bbox(element, document_path=None):
     return _valid(None if bb is None else (bb.left, bb.top, bb.right, bb.bottom))
 
 
+def page_box(page, svg):
+    """(left, top, width, height) of a page element in any inkex version."""
+    try:
+        box = page.bounding_box          # inkex 1.3 and newer
+    except Exception:
+        box = None
+    if box is not None:
+        return (box.left, box.top, box.width, box.height)
+
+    def number(name, fallback):
+        try:
+            value = page.get(name, fallback)
+            return float(value if value not in (None, "") else fallback)
+        except (TypeError, ValueError):
+            return float(fallback)
+
+    return (number("x", 0.0), number("y", 0.0),
+            number("width", svg.viewbox_width),
+            number("height", svg.viewbox_height))
+
+
+def page_rect(svg, index=0):
+    """Rectangle of one page; inkex 1.2 has no get_page_bbox(index)."""
+    try:
+        pages = list(svg.namedview.get_pages())
+    except Exception:
+        pages = []
+    if pages:
+        index = max(0, min(int(index), len(pages) - 1))
+        return page_box(pages[index], svg)
+    return (0.0, 0.0, float(svg.viewbox_width), float(svg.viewbox_height))
+
+
 def get_page_rect(svg):
     """Page rectangle in document user units: (x, y, width, height)."""
     getter = getattr(svg, "get_page_bbox", None)

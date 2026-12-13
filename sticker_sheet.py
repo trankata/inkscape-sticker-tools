@@ -462,11 +462,8 @@ class StickerSheet(inkex.EffectExtension):
             and not sx.is_definition(element)
         ]
         for index, page in enumerate(pages):
-            try:
-                rect = page.bounding_box
-            except Exception:
-                lines.append(f"page {index + 1}: no size")
-                continue
+            left, top, width, height = sx.page_box(page, self.svg)
+            rect = inkex.BoundingBox((left, left + width), (top, top + height))
             inside = []
             for element in drawables:
                 try:
@@ -511,10 +508,8 @@ class StickerSheet(inkex.EffectExtension):
             return
         while len(pages) > 1:
             page = pages[-1]
-            try:
-                rect = page.bounding_box
-            except Exception:
-                return
+            left, top, width, height = sx.page_box(page, self.svg)
+            rect = inkex.BoundingBox((left, left + width), (top, top + height))
             used = False
             for element in self.svg.iterdescendants():
                 if isinstance(element, (Layer, Group)):
@@ -541,11 +536,9 @@ class StickerSheet(inkex.EffectExtension):
 
     def _page_rect(self, index):
         try:
-            bb = self.svg.get_page_bbox(index)
-            return (bb.left, bb.top, bb.width, bb.height)
+            return sx.page_rect(self.svg, index)
         except Exception:
-            page_x, page_y, page_w, page_h = sx.get_page_rect(self.svg)
-            return (page_x, page_y, page_w, page_h)
+            return sx.get_page_rect(self.svg)
 
     def _write_sheet_files(self, document_path, total):
         if not self.options.save_files:
@@ -553,16 +546,7 @@ class StickerSheet(inkex.EffectExtension):
         pages = self.svg.namedview.get_pages()
         rects = []
         for index in range(len(pages)):
-            try:
-                bb = self.svg.get_page_bbox(index)
-                rects.append((bb.left, bb.top, bb.width, bb.height))
-            except Exception:
-                page = pages[index]
-                rects.append((
-                    float(page.get("x", 0) or 0), float(page.get("y", 0) or 0),
-                    float(page.get("width", 0) or 0),
-                    float(page.get("height", 0) or 0),
-                ))
+            rects.append(sx.page_rect(self.svg, index))
         if not document_path:
             inkex.errormsg(
                 f"{total} stickers on {len(rects)} pages. Save the document "

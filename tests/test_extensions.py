@@ -606,7 +606,8 @@ class ExtensionCase(unittest.TestCase):
         self.assertEqual(len(pages), 3)
         per_page = []
         for index in range(len(pages)):
-            box = out.get_page_bbox(index)
+            left, top, width, height = sx.page_rect(out, index)
+            box = inkex.BoundingBox((left, left + width), (top, top + height))
             per_page.append(sum(
                 1 for el in out.xpath(".//svg:image")
                 if box.left <= self.bbox(el)[0] < box.left + box.width))
@@ -914,7 +915,8 @@ class ExtensionCase(unittest.TestCase):
         )
         pages = out.namedview.get_pages()
         self.assertEqual(len(pages), 2)
-        second = out.get_page_bbox(1)
+        left, top, width, height = sx.page_rect(out, 1)
+        second = inkex.BoundingBox((left, left + width), (top, top + height))
         self.assertAlmostEqual(second.left, 0.0, delta=1e-6)
         self.assertAlmostEqual(second.top, 297.0, delta=1e-6)
         tops = [self.bbox(el)[1] for el in out.xpath(".//svg:image")]
