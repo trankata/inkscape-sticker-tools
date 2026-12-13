@@ -80,7 +80,28 @@ place — the contours follow the image's own transform. The printed background
 is inserted directly **under** the image in the same layer, so it prints
 beneath the artwork and never reaches the cutter.
 
-### 2. Equal Size (normalize heights)
+### 2. Trace Composition (outer outline)
+
+Puts **one** cutting contour around everything you select — vectors, pictures
+and text together — and, if you want, a printed background under the whole
+composition. The composition itself is left as it is, so it keeps its effects
+and layers.
+
+| Option | Meaning |
+|---|---|
+| Cut contour / Cut offset (mm) | The red contour in `Cut`, grown by the offset from the outer edge. |
+| Printed background + offset + colour | One shape under the whole composition: printed, never cut. Keep it wider than the cut offset. |
+| Fill inner holes | Closes inner openings (letter O, a handle). Off keeps them open. |
+| Render detail (dpi) | How finely the composition is rendered before tracing; 600 is a good balance. |
+| Smooth the outline (mm) | Evens out the traced edge. |
+
+Filters (drop shadows) are switched off while the outline is measured, so a
+shadow does not enlarge the contour. Pictures with a painted background join
+the outline as their rectangle — trace those separately, or remove their
+background first. The command needs Inkscape's command line program
+(`inkscape`) on the PATH.
+
+### 3. Equal Size (normalize heights)
 
 Makes the selected pictures or stickers the same height (or width), keeping
 their proportions. Run it before tracing to get equal artwork (then the cut
@@ -101,7 +122,7 @@ background stay around the artwork, and the cut stroke goes back to 0.25 mm.
 Every run writes what it measured and the factor it used to
 `sticker_tools_size_last_run.txt` next to the extension.
 
-### 3. Sticker Sheet
+### 4. Sticker Sheet
 
 1. Select **only the stickers that this page should hold** — artwork, red
    `Cut` contour and printed background together (a rubber-band selection
@@ -138,7 +159,7 @@ continues there. Copies keep their layers: contours stay in `Cut`, printed
 backgrounds stay under their artwork, and the `data-sticker` marker keeps the
 parts of a sticker together.
 
-### 4. Cut
+### 5. Cut
 
 Run **Extensions → SkyCutD24 Tools → SkyCut D24 [v5 FIXED]** on the sheet.
 Red is cut last. If you need L-shaped registration marks, use SkyCut's

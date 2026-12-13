@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<inkscape-extension xmlns="http://www.inkscape.org/namespace/inkscape/extension">
+  <name>Trace Composition (outer outline)</name>
+  <id>org.trankata.sticker.outline</id>
+
+  <param name="help" type="description">Puts one cutting contour around everything you
+select — vectors, pictures and text together — and, if you want, a printed
+background under the whole composition.
+The composition itself is left as it is.
+“Fill holes” closes inner openings (letter O, a handle); leave it off to keep
+them.</param>
+
+  <param name="cut" type="bool" gui-text="Cut contour">true</param>
+  <param name="cut_offset" type="float" min="0" max="50" precision="1"
+         gui-text="Cut offset (mm)">1</param>
+  <param name="bg" type="bool" gui-text="Printed background">false</param>
+  <param name="bg_offset" type="float" min="0" max="50" precision="1"
+         gui-text="Background offset (mm)">4</param>
+  <param name="bg_color" type="color" gui-text="Background colour">#ffffff</param>
+  <param name="fill_holes" type="bool"
+         gui-text="Fill inner holes">false</param>
+  <param name="dpi" type="int" min="150" max="2400"
+         gui-text="Render detail (dpi)">600</param>
+  <param name="smooth" type="float" min="0" max="5" precision="2"
+         gui-text="Smooth the outline (mm)">0.35</param>
+
+  <effect>
+    <object-type>all</object-type>
+    <effects-menu>
+      <submenu name="Sticker Tools"/>
+    </effects-menu>
+  </effect>
+  <script>
+    <command location="inx" interpreter="python">sticker_outline.py</command>
+  </script>
+</inkscape-extension>
