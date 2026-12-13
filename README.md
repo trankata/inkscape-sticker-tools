@@ -102,7 +102,9 @@ everything outside the selection is hidden in a throw-away copy, so clip paths
 and masks keep working and the contour follows what really shows. Pictures with a painted background join
 the outline as their rectangle — trace those separately, or remove their
 background first. The command needs Inkscape's command line program
-(`inkscape`) on the PATH — or `rsvg-convert`, which is preferred when installed.
+(`inkscape`) on the PATH — or `rsvg-convert` as a fallback. Inkscape itself renders the
+composition when it can, because it keeps the fonts and effects exactly as on
+screen; `rsvg-convert` may pick a different font for text.
 
 ### 3. Equal Size (normalize heights)
 

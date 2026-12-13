@@ -141,25 +141,33 @@ def _render_copy(svg, sources, document_path):
 
 
 def _render_picture(render_path, png_path, page, dpi, inkscape):
-    """Render the page; rsvg-convert first, Inkscape as a fallback."""
+    """Render the page with Inkscape itself when possible, else rsvg-convert.
+
+    Inkscape's own renderer keeps fonts and effects exactly as they are on
+    screen, which matters when the composition contains text.  rsvg-convert is
+    the fallback: it is fast and works while Inkscape runs, but it may pick a
+    different font.
+    """
     pixel_w = max(1, int(round(page[2] / 25.4 * dpi)))
     pixel_h = max(1, int(round(page[3] / 25.4 * dpi)))
+    message = ""
+    if inkscape:
+        base = [inkscape, str(render_path), "--export-type=png",
+                f"--export-filename={png_path}", "--export-area-page",
+                f"--export-dpi={dpi}", "--export-background-opacity=0"]
+        for extra in ([], [f"--app-id-tag=sticker-outline-{os.getpid()}"]):
+            png_path.unlink(missing_ok=True)
+            result = subprocess.run(base + extra, capture_output=True, text=True)
+            if png_path.exists():
+                return ""
+            message = ((message + " " if message else "")
+                       + (result.stderr or result.stdout or "").strip())
     rsvg = _rsvg_binary()
     if rsvg:
+        png_path.unlink(missing_ok=True)
         result = subprocess.run(
             [rsvg, "-w", str(pixel_w), "-h", str(pixel_h),
              "-o", str(png_path), str(render_path)],
-            capture_output=True, text=True)
-        if png_path.exists():
-            return ""
-        message = (result.stderr or result.stdout or "").strip()
-    else:
-        message = ""
-    if inkscape:
-        result = subprocess.run(
-            [inkscape, str(render_path), "--export-type=png",
-             f"--export-filename={png_path}", "--export-area-page",
-             f"--export-dpi={dpi}", "--export-background-opacity=0"],
             capture_output=True, text=True)
         if png_path.exists():
             return ""
@@ -169,6 +177,14 @@ def _render_picture(render_path, png_path, page, dpi, inkscape):
 
 
 class StickerOutline(inkex.EffectExtension):
+    def _has_text(self, sources):
+        for element in sources:
+            if isinstance(element, TextElement):
+                return True
+            if element.xpath(".//svg:text"):
+                return True
+        return False
+
     def add_arguments(self, pars):
         pars.add_argument("--cut", type=inkex.Boolean, default=True)
         pars.add_argument("--cut_offset", type=float, default=1.0)
@@ -195,6 +211,11 @@ class StickerOutline(inkex.EffectExtension):
                 "outline"
             )
 
+        if self._has_text(sources) and _rsvg_binary() and _inkscape_binary() is None:
+            inkex.errormsg(
+                "Warning: the composition contains text and is rendered by "
+                "rsvg-convert, which may use another font."
+            )
         cut_enabled = bool(self.options.cut)
         printed = []
         if self.options.bg:
