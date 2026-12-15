@@ -518,33 +518,52 @@ class StickerSheet(inkex.EffectExtension):
                     unit_box[1] + (ys.max() + 1) * cell_size))
             cell_masks = [kind_masks[cell % kinds] for cell in range(total)]
             gap = max(gap_x, gap_y)
-            # greedy nesting is sensitive to the order: try several and keep the
-            # one that needs the fewest pages, stopping once that is unbeatable
-            needed = max(1, int(math.ceil(
-                sum(float(mask.sum()) for mask in cell_masks)
-                * cell_size * cell_size / (area_w * area_h))))
-            rng = random.Random(1234)
-            attempts = 16 if total <= 40 else 6
-            layout = None
-            best_score = None
-            for trial in range(attempts):
-                order = list(range(total))
-                if trial:
-                    rng.shuffle(order)
-                try:
-                    trial_layout = sticker_nest.nest_pages(
-                        [cell_masks[index] for index in order],
-                        cell_size, area_w, area_h, gap, angles)
-                except ValueError as exc:
-                    raise inkex.AbortExtension(str(exc))
-                score = (len(trial_layout),
-                         max(len(page) for page in trial_layout))
-                if best_score is None or score < best_score:
-                    best_score = score
-                    layout = [[(order[entry[0]],) + tuple(entry[1:])
-                               for entry in page] for page in trial_layout]
-                    if len(trial_layout) <= needed:
+
+            def nested_best(masks_in, needed, attempts):
+                """Try some placement orders; stop once ``needed`` pages is met."""
+                rng = random.Random(1234)
+                best_layout = None
+                best_score = None
+                count = len(masks_in)
+                for trial in range(attempts):
+                    order = list(range(count))
+                    if trial:
+                        rng.shuffle(order)
+                    try:
+                        trial_layout = sticker_nest.nest_pages(
+                            [masks_in[index] for index in order],
+                            cell_size, area_w, area_h, gap, angles)
+                    except ValueError as exc:
+                        raise inkex.AbortExtension(str(exc))
+                    score = (len(trial_layout),
+                             max(len(page) for page in trial_layout))
+                    if best_score is None or score < best_score:
+                        best_score = score
+                        best_layout = [
+                            [(order[entry[0]],) + tuple(entry[1:])
+                             for entry in page] for page in trial_layout]
+                    if best_score[0] <= needed:
                         break
+                return best_layout
+
+            attempts = 16 if total <= 40 else 6
+            if copies > 1:
+                # a page with one of each kind can simply be repeated per copy
+                single = nested_best(kind_masks, 1, attempts)
+                if len(single) == 1:
+                    layout = []
+                    for copy in range(copies):
+                        layout.append([
+                            (entry[0] + copy * kinds,) + tuple(entry[1:])
+                            for entry in single[0]])
+                else:
+                    layout = nested_best(cell_masks, 1, attempts)
+            else:
+                needed = max(1, int(math.ceil(
+                    sum(float(mask.sum()) for mask in cell_masks)
+                    * cell_size * cell_size / (area_w * area_h))))
+                layout = nested_best(cell_masks, needed, attempts)
+
             if len(layout) > 1 and total <= 150:
                 areas = [float(mask.sum()) for mask in kind_masks]
                 cell_areas = [(areas[cell % kinds], 1.0) for cell in range(total)]
