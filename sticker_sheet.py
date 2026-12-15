@@ -12,6 +12,7 @@ SkyCut extension can cut one sheet at a time.
 from __future__ import annotations
 
 import math
+import random
 import sys
 from pathlib import Path
 
@@ -503,13 +504,15 @@ class StickerSheet(inkex.EffectExtension):
                           for elements, unit_box in units]
             step = max(1.0, float(self.options.nest_step))
             tilt = max(0.0, float(self.options.nest_tilt))
-            angles = [0.0, 90.0]        # sideways is always allowed
+            # upright and sideways, each tilted by up to the given angle
+            candidates = {0.0, 90.0}
             angle = step
             while angle <= tilt + 1e-9:
-                for candidate in (angle, -angle):
-                    if all(abs(candidate - known) > 1e-9 for known in angles):
-                        angles.append(candidate)
+                for base in (0.0, 90.0):
+                    candidates.add((base + angle) % 360.0)
+                    candidates.add((base - angle) % 360.0)
                 angle += step
+            angles = sorted(candidates)
             mask_boxes = []
             for (elements, unit_box), mask in zip(units, kind_masks):
                 ys, xs = np.nonzero(mask)
@@ -519,16 +522,32 @@ class StickerSheet(inkex.EffectExtension):
                     unit_box[0] + (xs.max() + 1) * cell_size,
                     unit_box[1] + (ys.max() + 1) * cell_size))
             cell_masks = [kind_masks[cell % kinds] for cell in range(total)]
-            try:
-                layout = sticker_nest.nest_pages(
-                    cell_masks, cell_size, area_w, area_h,
-                    max(gap_x, gap_y), angles)
-            except ValueError as exc:
-                raise inkex.AbortExtension(str(exc))
+            gap = max(gap_x, gap_y)
+            # greedy nesting is sensitive to the order: try a few orders and keep
+            # the one that needs the fewest pages
+            rng = random.Random(1234)
+            orders = [list(range(total))]
+            for _ in range(7):
+                order = list(range(total))
+                rng.shuffle(order)
+                orders.append(order)
+            layout = None
+            best_score = None
+            for order in orders:
+                try:
+                    trial = sticker_nest.nest_pages(
+                        [cell_masks[index] for index in order],
+                        cell_size, area_w, area_h, gap, angles)
+                except ValueError as exc:
+                    raise inkex.AbortExtension(str(exc))
+                score = (len(trial), max(len(page) for page in trial))
+                if best_score is None or score < best_score:
+                    best_score = score
+                    layout = [[(order[entry[0]],) + tuple(entry[1:])
+                               for entry in page] for page in trial]
             if len(layout) > 1 and total <= 150:
                 areas = [float(mask.sum()) for mask in kind_masks]
                 cell_areas = [(areas[cell % kinds], 1.0) for cell in range(total)]
-                gap = max(gap_x, gap_y)
                 for parts in range(2, len(layout) + 1):
                     groups = core.partition_by_area(cell_areas, parts)
                     pages_try = []
