@@ -529,11 +529,10 @@ class StickerSheet(inkex.EffectExtension):
                 kind_masks, angles, cols, rows, gap_cells)
             cell_prepared = [kind_prepared[cell % kinds] for cell in range(total)]
 
-            def nested_best(masks_in, prepared_in, needed, attempts,
-                            budget=25.0):
-                """Try some placement orders; stop once ``needed`` pages is met."""
+            def nested_best(masks_in, prepared_in, needed, attempts):
+                """Try placement orders; stop once ``needed`` pages is met."""
                 rng = random.Random(1234)
-                deadline = time.monotonic() + budget
+                deadline = None
                 best_layout = None
                 best_score = None
                 count = len(masks_in)
@@ -562,7 +561,7 @@ class StickerSheet(inkex.EffectExtension):
                         break
                 return best_layout
 
-            attempts = 16 if total <= 40 else 6
+            attempts = 60 if total <= 30 else (16 if total <= 60 else 6)
             if copies > 1:
                 # a page with one of each kind can simply be repeated per copy
                 single = nested_best(kind_masks, kind_prepared, 1, attempts)
