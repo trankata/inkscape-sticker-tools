@@ -503,10 +503,12 @@ class StickerSheet(inkex.EffectExtension):
                           for elements, unit_box in units]
             step = max(1.0, float(self.options.nest_step))
             tilt = max(0.0, float(self.options.nest_tilt))
-            angles = [0.0]
+            angles = [0.0, 90.0]        # sideways is always allowed
             angle = step
             while angle <= tilt + 1e-9:
-                angles.extend((angle, -angle))
+                for candidate in (angle, -angle):
+                    if all(abs(candidate - known) > 1e-9 for known in angles):
+                        angles.append(candidate)
                 angle += step
             mask_boxes = []
             for (elements, unit_box), mask in zip(units, kind_masks):
