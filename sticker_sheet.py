@@ -470,6 +470,30 @@ class StickerSheet(inkex.EffectExtension):
 
         rotate = bool(self.options.rotate)
 
+        def plain_layout():
+            strategy = "shelf" if wanted else "skyline"
+
+            def pack(limit):
+                return core.pack_pages(sizes, area_w, area_h,
+                                       gap_x=gap_x, gap_y=gap_y, columns=limit,
+                                       rotate=rotate, strategy=strategy)
+            try:
+                try:
+                    result = pack(wanted)
+                except ValueError:
+                    if not wanted:
+                        raise
+                    result = pack(0)
+            except ValueError as exc:
+                raise inkex.AbortExtension(str(exc))
+            pages_used = len(result)
+            if pages_used > 1 and total <= 150:
+                even = balanced_layout(pages_used, sizes, area_w, area_h,
+                                       gap_x, gap_y, wanted, rotate, strategy)
+                if even is not None and len(even) <= pages_used:
+                    result = even
+            return result
+
         nest = bool(self.options.nest)
         mask_boxes = None
         if nest:
@@ -524,31 +548,16 @@ class StickerSheet(inkex.EffectExtension):
                     if ok:
                         layout = pages_try
                         break
+            # nesting must not cost pages: if the plain packing is tighter,
+            # keep it (nesting is only worth it when it actually helps)
+            plain = plain_layout()
+            if len(plain) < len(layout):
+                layout = plain
+                nest = False
         else:
-            strategy = "shelf" if wanted else "skyline"
-
-            def pack(limit):
-                return core.pack_pages(sizes, area_w, area_h,
-                                       gap_x=gap_x, gap_y=gap_y, columns=limit,
-                                       rotate=rotate, strategy=strategy)
-
-            try:
-                try:
-                    layout = pack(wanted)
-                except ValueError:
-                    if not wanted:
-                        raise
-                    layout = pack(0)
-            except ValueError as exc:
-                raise inkex.AbortExtension(str(exc))
-
-            pages = len(layout)
-            if pages > 1 and total <= 150:
-                even = balanced_layout(pages, sizes, area_w, area_h,
-                                       gap_x, gap_y, wanted, rotate, strategy)
-                if even is not None and len(even) <= pages:
-                    layout = even
+            layout = plain_layout()
         pages = len(layout)
+        layout_kind = "nest" if nest else "plain"
         if nest:
             centred = []
             for group in layout:
@@ -637,7 +646,8 @@ class StickerSheet(inkex.EffectExtension):
         pages_before = len(self.svg.namedview.get_pages())
         self._trim_empty_pages(document_path)
         pages_after = len(self.svg.namedview.get_pages())
-        self._write_run_log(pages_before, pages_after, len(units), total)
+        self._write_run_log(pages_before, pages_after, len(units), total,
+                            layout_kind)
         self._write_sheet_files(document_path, total)
 
     def _report_skipped(self, in_mark, unmeasured, document_path):
@@ -674,11 +684,12 @@ class StickerSheet(inkex.EffectExtension):
         except OSError:
             pass
 
-    def _write_run_log(self, pages_before, pages_after, units, total):
+    def _write_run_log(self, pages_before, pages_after, units, total,
+                       layout_kind="plain"):
         """Write a short report of the last run next to the extension."""
         lines = [
             "Sticker Sheet - last run",
-            f"units: {units}   cells: {total}",
+            f"units: {units}   cells: {total}   layout: {layout_kind}",
             f"pages before trim: {pages_before}   after trim: {pages_after}",
             "",
         ]
