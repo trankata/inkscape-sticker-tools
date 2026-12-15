@@ -285,6 +285,13 @@ class NestTests(unittest.TestCase):
         self.assertEqual(angle, 90)
         self.assertLessEqual(height, 3.0)
 
+    def test_overlapping_placements_are_impossible(self):
+        # a 4x4 sticker cannot share a 6x6 page with another one at all
+        mask = np.ones((4, 4), dtype=bool)
+        pages = core_nest.nest_pages([mask, mask, mask], 1.0, 6.0, 6.0, 0.0,
+                                     (0,))
+        self.assertEqual([len(page) for page in pages], [1, 1, 1])
+
     def test_mask_turns_the_svg_way(self):
         mask = np.zeros((60, 60), dtype=bool)
         mask[5:25, 5:35] = True          # a block in the top left

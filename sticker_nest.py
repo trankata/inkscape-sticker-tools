@@ -133,7 +133,9 @@ def nest_pages(masks, cell, avail_w, avail_h, gap, angles, prepared=None,
                                                 s=shape)
                 overlap = np.fft.irfft2(
                     occupied_fft * kernels[id(rotated)], s=shape)
-                free = overlap[:rows - height + 1, :cols - width + 1] < 0.5
+                # the flipped kernel makes this a correlation: its valid part
+                # starts one less than the kernel's size
+                free = overlap[height - 1:rows, width - 1:cols] < 0.5
                 if not free.any():
                     continue
                 position = np.argwhere(free)[0]
