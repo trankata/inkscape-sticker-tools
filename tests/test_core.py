@@ -285,6 +285,15 @@ class NestTests(unittest.TestCase):
         self.assertEqual(angle, 90)
         self.assertLessEqual(height, 3.0)
 
+    def test_mask_turns_the_svg_way(self):
+        mask = np.zeros((60, 60), dtype=bool)
+        mask[5:25, 5:35] = True          # a block in the top left
+        turned = core_nest.rotate_mask(mask, 90)
+        ys, xs = np.nonzero(turned)
+        # SVG rotate(90) is clockwise on a y-down page: the block moves right
+        self.assertGreater(xs.mean(), 35.0)
+        self.assertLess(ys.mean(), 35.0)
+
     def test_sticker_that_cannot_fit_goes_to_the_next_page(self):
         mask = np.ones((6, 6), dtype=bool)
         pages = core_nest.nest_pages([mask, mask], 1.0, 6.0, 6.0, 0.0, (0,))

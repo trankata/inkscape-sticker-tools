@@ -19,7 +19,8 @@ def rotate_mask(mask, angle_degrees):
     angle = float(angle_degrees)
     if abs(angle) < 1e-9:
         return mask
-    rotated = ndimage.rotate(mask.astype(np.uint8), angle, reshape=True,
+    # scipy turns the array the other way round than SVG does on a y-down page
+    rotated = ndimage.rotate(mask.astype(np.uint8), -angle, reshape=True,
                              order=0, mode="constant", cval=0)
     return rotated.astype(bool)
 
