@@ -427,6 +427,7 @@ class StickerSheet(inkex.EffectExtension):
         pars.add_argument("--save_files", type=inkex.Boolean, default=True)
         pars.add_argument("--all_objects", type=inkex.Boolean, default=False)
         pars.add_argument("--nest", type=inkex.Boolean, default=False)
+        pars.add_argument("--fill", type=inkex.Boolean, default=True)
 
     def effect(self):
         if self.options.all_objects:
@@ -493,7 +494,7 @@ class StickerSheet(inkex.EffectExtension):
             except ValueError as exc:
                 raise inkex.AbortExtension(str(exc))
             pages_used = len(result)
-            if pages_used > 1 and total <= 150:
+            if pages_used > 1 and total <= 150 and not self.options.fill:
                 even = balanced_layout(pages_used, sizes, area_w, area_h,
                                        gap_x, gap_y, wanted, rotate, strategy)
                 if even is not None and len(even) <= pages_used:
@@ -564,7 +565,7 @@ class StickerSheet(inkex.EffectExtension):
                     * cell_size * cell_size / (area_w * area_h))))
                 layout = nested_best(cell_masks, needed, attempts)
 
-            if len(layout) > 1 and total <= 150:
+            if len(layout) > 1 and total <= 150 and not self.options.fill:
                 areas = [float(mask.sum()) for mask in kind_masks]
                 cell_areas = [(areas[cell % kinds], 1.0) for cell in range(total)]
                 for parts in range(2, len(layout) + 1):

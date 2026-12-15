@@ -448,9 +448,9 @@ class ExtensionCase(unittest.TestCase):
         first = folder / "doc_sheet1.svg"
         second = folder / "doc_sheet2.svg"
         self.assertTrue(first.exists() and second.exists(), "per-page files missing")
-        # 30 copies are spread evenly over the two pages
-        for path, count, view in ((first, 15, "0 0 210 297"),
-                                  (second, 15, "210 0 210 297")):
+        # pages are filled one after another: 24 fit, the last 6 go on page two
+        for path, count, view in ((first, 24, "0 0 210 297"),
+                                  (second, 6, "210 0 210 297")):
             root = inkex.load_svg(io.BytesIO(path.read_bytes())).getroot()
             self.assertEqual(len(root.xpath(".//svg:image")), count, path.name)
             self.assertEqual(len(self.cut_paths(root)), count, path.name)
@@ -598,7 +598,7 @@ class ExtensionCase(unittest.TestCase):
             self.run_extension(
                 "sticker_sheet.py",
                 ["--id=img1", "--id=cut1", "--copies=49", "--gap_x=4",
-                 "--gap_y=4", "--margin=10"],
+                 "--gap_y=4", "--margin=10", "--fill=false"],
                 self.sheet_document(),
             )
         )
@@ -990,7 +990,8 @@ class ExtensionCase(unittest.TestCase):
             self.run_extension(
                 "sticker_sheet.py",
                 ["--id=img1", "--id=cut1", "--copies=30", "--gap_x=4",
-                 "--gap_y=4", "--margin=10", "--page_flow=below"],
+                 "--gap_y=4", "--margin=10", "--page_flow=below",
+                 "--fill=false"],
                 self.sheet_document(),
             )
         )

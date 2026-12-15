@@ -114,6 +114,7 @@ Every run writes what it measured and the factor it used to
 | Page margin (mm) | Border kept free on every side of the page. |
 | Arrange everything in the document | Ignores the selection and arranges every sticker in the document (the Mark layer is still left alone). Handy when a selection does not pick everything up. |
 | Put the sheet on page | 1 = first page. More pages are added when the copies do not fit. |
+| Fill every page before starting the next | On (default): pages are filled one after another, so only the last one is sparse. Off: the stickers are spread evenly over the pages instead. |
 | New pages go | `to the right` (default) or `below`. |
 | Nest (turn stickers to any angle) | Off by default. Places every sticker by its real silhouette — upright, sideways or leaning up to 45° either way (multiples of 15°) — with the gap kept between the printed outlines. Slower, and the sheet looks less neat. Falls back to the plain packing when that needs fewer pages. |
 | Turn stickers 90° | Turns a sticker only when it does not fit the other way. Note that it is printed sideways too. |

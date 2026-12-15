@@ -27,6 +27,8 @@ and one cut-ready SVG per page is written next to the document.</param>
          gui-text="Nest (turn stickers to any angle)">false</param>
   <param name="rotate" type="bool"
          gui-text="Turn stickers 90° when that saves space">true</param>
+  <param name="fill" type="bool"
+         gui-text="Fill every page before starting the next">true</param>
   <param name="all_objects" type="bool"
          gui-text="Arrange everything in the document (ignore selection)">false</param>
   <param name="save_files" type="bool"
