@@ -504,6 +504,9 @@ class StickerSheet(inkex.EffectExtension):
                           for elements, unit_box in units]
             step = max(1.0, float(self.options.nest_step))
             tilt = max(0.0, float(self.options.nest_tilt))
+            # very small steps multiply the work without helping the packing
+            if tilt > 0:
+                step = max(step, tilt / 5.0)
             # upright and sideways, each tilted by up to the given angle
             candidates = {0.0, 90.0}
             angle = step
@@ -523,28 +526,33 @@ class StickerSheet(inkex.EffectExtension):
                     unit_box[1] + (ys.max() + 1) * cell_size))
             cell_masks = [kind_masks[cell % kinds] for cell in range(total)]
             gap = max(gap_x, gap_y)
-            # greedy nesting is sensitive to the order: try a few orders and keep
-            # the one that needs the fewest pages
+            # greedy nesting is sensitive to the order: try several and keep the
+            # one that needs the fewest pages, stopping once that is unbeatable
+            needed = max(1, int(math.ceil(
+                sum(float(mask.sum()) for mask in cell_masks)
+                * cell_size * cell_size / (area_w * area_h))))
             rng = random.Random(1234)
-            orders = [list(range(total))]
-            for _ in range(7):
-                order = list(range(total))
-                rng.shuffle(order)
-                orders.append(order)
+            attempts = 16 if total <= 40 else 6
             layout = None
             best_score = None
-            for order in orders:
+            for trial in range(attempts):
+                order = list(range(total))
+                if trial:
+                    rng.shuffle(order)
                 try:
-                    trial = sticker_nest.nest_pages(
+                    trial_layout = sticker_nest.nest_pages(
                         [cell_masks[index] for index in order],
                         cell_size, area_w, area_h, gap, angles)
                 except ValueError as exc:
                     raise inkex.AbortExtension(str(exc))
-                score = (len(trial), max(len(page) for page in trial))
+                score = (len(trial_layout),
+                         max(len(page) for page in trial_layout))
                 if best_score is None or score < best_score:
                     best_score = score
                     layout = [[(order[entry[0]],) + tuple(entry[1:])
-                               for entry in page] for page in trial]
+                               for entry in page] for page in trial_layout]
+                    if len(trial_layout) <= needed:
+                        break
             if len(layout) > 1 and total <= 150:
                 areas = [float(mask.sum()) for mask in kind_masks]
                 cell_areas = [(areas[cell % kinds], 1.0) for cell in range(total)]
