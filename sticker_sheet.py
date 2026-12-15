@@ -224,45 +224,100 @@ def _in_cut(element):
     return False
 
 
-def silhouette_mask(elements, box, cell):
-    """A boolean grid of the sticker's silhouette, at ``cell`` user units."""
-    from PIL import Image, ImageDraw
-    import numpy as np
+def silhouette_mask(elements, box, cell, document_path=None):
+    """The sticker as a boolean grid at ``cell`` user units per pixel.
+
+    Every part counts: filled shapes, cutting contours and the ink of images,
+    so the silhouette is what really gets printed and cut.
+    """
+    from PIL import Image as PILImage, ImageDraw
     width = max(1, int(round((box[2] - box[0]) / cell)))
     height = max(1, int(round((box[3] - box[1]) / cell)))
-    filled = np.zeros((height, width), dtype=bool)
+    total = np.zeros((height, width), dtype=bool)
 
-    def draw_path(element):
-        path = element.path.transform(element.composed_transform())
+    def raster(polygon):
+        image = PILImage.new("1", (width, height), 0)
+        ImageDraw.Draw(image).polygon(polygon, fill=1)
+        return np.asarray(image, dtype=bool)
+
+    def add_path(element, holes):
+        try:
+            path = element.path.transform(element.composed_transform())
+        except Exception:
+            return
+        region = np.zeros((height, width), dtype=bool)
         for subpath in path.to_superpath():
             polygon = [((x - box[0]) / cell, (y - box[1]) / cell)
                        for x, y in _flatten_subpath(subpath)]
             if len(polygon) < 3:
                 continue
-            image = Image.new("1", (width, height), 0)
-            ImageDraw.Draw(image).polygon(polygon, fill=1)
-            piece = np.asarray(image, dtype=bool)
-            filled[:] ^= piece
+            piece = raster(polygon)
+            if holes:
+                region ^= piece
+            else:
+                region |= piece
+        total[:] |= region
 
-    drawn = False
-    printed = [element for element in elements
-               if isinstance(element, PathElement) and not _in_cut(element)]
-    contours = [element for element in elements if isinstance(element, PathElement)]
-    for element in printed:
-        style = (element.get("style") or "").replace(" ", "")
-        if "fill:none" in style:
+    paths = [element for element in elements if isinstance(element, PathElement)]
+    for element in paths:
+        if _in_cut(element):
             continue
-        draw_path(element)
-        drawn = True
-        break
-    if not drawn:
-        for element in contours:
-            draw_path(element)
-            drawn = True
-            break
-    if not drawn:
-        filled[:] = True
-    return filled
+        style = (element.get("style") or "").replace(" ", "")
+        if "fill:none" in style or "fill:url(" in style:
+            continue
+        add_path(element, holes=True)
+    for element in paths:
+        if _in_cut(element):
+            add_path(element, holes=False)
+
+    for element in elements:
+        if not isinstance(element, inkex.Image):
+            continue
+        try:
+            with sx.load_image(element, document_path) as image:
+                mode, ink = core.image_mask(image, 128, 16)
+                if mode == "colour":
+                    ink = core.smooth_mask(ink, 1.0)
+                ink = core.fill_internal_holes(ink)
+                size = image.size
+        except Exception:
+            continue
+        if not ink.any():
+            continue
+        matrix = sx.image_to_document(element, size)   # image px -> document
+        grid = sx.compose(Transform(translate=(-box[0] / cell, -box[1] / cell),
+                                    scale=(1.0 / cell, 1.0 / cell)), matrix)
+        try:
+            inverse = sx.invert(grid)                  # document -> image px
+        except ValueError:
+            continue
+        coefficients = (inverse.a, inverse.c, inverse.e,
+                        inverse.b, inverse.d, inverse.f)
+        source = PILImage.fromarray((ink * 255).astype("uint8"))
+        warped = source.transform(
+            (width, height), PILImage.AFFINE, coefficients,
+            resample=PILImage.NEAREST, fillcolor=0)
+        total[:] |= np.asarray(warped) > 127
+
+    for element in elements:
+        if element in paths or isinstance(element, inkex.Image):
+            continue
+        try:
+            element_box = sx.element_bbox(element, document_path)
+        except Exception:
+            continue
+        if not element_box:
+            continue
+        left = int(max(0, (element_box[0] - box[0]) / cell))
+        top = int(max(0, (element_box[1] - box[1]) / cell))
+        right = int(min(width, (element_box[2] - box[0]) / cell + 0.5))
+        bottom = int(min(height, (element_box[3] - box[1]) / cell + 0.5))
+        if right > left and bottom > top:
+            total[top:bottom, left:right] = True
+
+    if not total.any():
+        total[:] = True
+    return total
 
 
 def _rotation_matrix(centre_x, centre_y, angle):
@@ -419,7 +474,8 @@ class StickerSheet(inkex.EffectExtension):
         mask_boxes = None
         if nest:
             cell_size = 0.5 * mm
-            kind_masks = [silhouette_mask(elements, unit_box, cell_size)
+            kind_masks = [silhouette_mask(elements, unit_box, cell_size,
+                                          document_path)
                           for elements, unit_box in units]
             step = max(1.0, float(self.options.nest_step))
             tilt = max(0.0, float(self.options.nest_tilt))
@@ -493,6 +549,19 @@ class StickerSheet(inkex.EffectExtension):
                 if even is not None and len(even) <= pages:
                     layout = even
         pages = len(layout)
+        if nest:
+            centred = []
+            for group in layout:
+                used_w = max(entry[1] + entry[4] for entry in group)
+                used_h = max(entry[2] + entry[5] for entry in group)
+                left = min(entry[1] for entry in group)
+                top = min(entry[2] for entry in group)
+                shift_x = (area_w - used_w) / 2.0 - left
+                shift_y = (area_h - used_h) / 2.0 - top
+                centred.append([
+                    (entry[0], entry[1] + shift_x, entry[2] + shift_y)
+                    + tuple(entry[3:]) for entry in group])
+            layout = centred
         start_page = max(1, int(self.options.page))
         first_index = start_page - 1
         last_index = first_index + pages - 1
