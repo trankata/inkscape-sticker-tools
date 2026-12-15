@@ -14,6 +14,7 @@ from __future__ import annotations
 import math
 import random
 import sys
+import time
 from pathlib import Path
 
 import inkex
@@ -519,10 +520,20 @@ class StickerSheet(inkex.EffectExtension):
                     unit_box[1] + (ys.max() + 1) * cell_size))
             cell_masks = [kind_masks[cell % kinds] for cell in range(total)]
             gap = max(gap_x, gap_y)
+            cols = max(1, int(math.floor(area_w / cell_size + 1e-9)))
+            rows = max(1, int(math.floor(area_h / cell_size + 1e-9)))
+            gap_cells = max(0, int(round(gap / cell_size)))
+            # rotations and their FFTs are prepared once and reused by every
+            # placement order
+            kind_prepared = sticker_nest.prepare_masks(
+                kind_masks, angles, cols, rows, gap_cells)
+            cell_prepared = [kind_prepared[cell % kinds] for cell in range(total)]
 
-            def nested_best(masks_in, needed, attempts):
+            def nested_best(masks_in, prepared_in, needed, attempts,
+                            budget=25.0):
                 """Try some placement orders; stop once ``needed`` pages is met."""
                 rng = random.Random(1234)
+                deadline = time.monotonic() + budget
                 best_layout = None
                 best_score = None
                 count = len(masks_in)
@@ -533,9 +544,13 @@ class StickerSheet(inkex.EffectExtension):
                     try:
                         trial_layout = sticker_nest.nest_pages(
                             [masks_in[index] for index in order],
-                            cell_size, area_w, area_h, gap, angles)
+                            cell_size, area_w, area_h, gap, angles,
+                            prepared=[prepared_in[index] for index in order],
+                            deadline=deadline)
                     except ValueError as exc:
                         raise inkex.AbortExtension(str(exc))
+                    if trial_layout is None:
+                        break            # ran out of time: keep the best so far
                     score = (len(trial_layout),
                              max(len(page) for page in trial_layout))
                     if best_score is None or score < best_score:
@@ -550,7 +565,7 @@ class StickerSheet(inkex.EffectExtension):
             attempts = 16 if total <= 40 else 6
             if copies > 1:
                 # a page with one of each kind can simply be repeated per copy
-                single = nested_best(kind_masks, 1, attempts)
+                single = nested_best(kind_masks, kind_prepared, 1, attempts)
                 if len(single) == 1:
                     layout = []
                     for copy in range(copies):
@@ -558,12 +573,13 @@ class StickerSheet(inkex.EffectExtension):
                             (entry[0] + copy * kinds,) + tuple(entry[1:])
                             for entry in single[0]])
                 else:
-                    layout = nested_best(cell_masks, 1, attempts)
+                    layout = nested_best(cell_masks, cell_prepared, 1, attempts)
             else:
                 needed = max(1, int(math.ceil(
                     sum(float(mask.sum()) for mask in cell_masks)
                     * cell_size * cell_size / (area_w * area_h))))
-                layout = nested_best(cell_masks, needed, attempts)
+                layout = nested_best(cell_masks, cell_prepared, needed,
+                                     attempts)
 
             if len(layout) > 1 and total <= 150 and not self.options.fill:
                 areas = [float(mask.sum()) for mask in kind_masks]

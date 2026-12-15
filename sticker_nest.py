@@ -4,14 +4,16 @@
 
 Masks are boolean grids at a fixed cell size.  Placement is greedy: the
 lowest-left free spot for each sticker over a set of candidate angles, checked
-with a cross-correlation so it stays fast.
+with a cross-correlation.  Rotated and dilated masks are prepared once per run
+and their FFTs reused, so trying several placement orders is cheap.
 """
 
 from __future__ import annotations
 
+import time
+
 import numpy as np
 from scipy import ndimage
-from scipy.signal import fftconvolve
 
 
 def rotate_mask(mask, angle_degrees):
@@ -25,24 +27,53 @@ def rotate_mask(mask, angle_degrees):
     return rotated.astype(bool)
 
 
+def _grow(mask, cells):
+    """The mask padded by ``cells`` and dilated over that padding."""
+    if cells <= 0:
+        return mask
+    padded = np.pad(mask, cells)
+    return ndimage.binary_dilation(padded, structure=np.ones((3, 3), dtype=bool),
+                                   iterations=cells)
+
+
 def _mark(occupied, mask, x, y, cells):
     """Mark a placed silhouette and everything within ``cells`` around it."""
     height, width = mask.shape
-    if cells <= 0:
-        occupied[y:y + height, x:x + width] |= mask
-        return
-    padded = np.pad(mask, cells)
-    padded = ndimage.binary_dilation(padded, structure=np.ones((3, 3), dtype=bool),
-                                     iterations=cells)
+    padded = _grow(mask, cells)
     top, left = y - cells, x - cells
     start_y, start_x = max(0, top), max(0, left)
-    end_y, end_x = min(occupied.shape[0], y + height + cells), min(
-        occupied.shape[1], x + width + cells)
+    end_y = min(occupied.shape[0], y + height + cells)
+    end_x = min(occupied.shape[1], x + width + cells)
     chunk = padded[start_y - top:end_y - top, start_x - left:end_x - left]
     occupied[start_y:end_y, start_x:end_x] |= chunk
 
 
-def nest_pages(masks, cell, avail_w, avail_h, gap, angles):
+def prepare_masks(masks, angles, cols, rows, gap_cells):
+    """Work out every rotated silhouette once.
+
+    Returns, for every mask, a list of
+    ``(angle, rotated, grown, fft, height, width)``; the FFT of the flipped
+    silhouette is sized for the whole page so that all angles of one sticker
+    share a single transform of the occupied page.
+    """
+    prepared = []
+    for mask in masks:
+        entries = []
+        for angle in angles:
+            rotated = rotate_mask(mask, angle)
+            if not rotated.any():
+                continue
+            height, width = rotated.shape
+            if height > rows or width > cols:
+                continue
+            grown = _grow(rotated, gap_cells)
+            entries.append((angle, rotated, grown, height, width))
+        prepared.append(entries)
+    return prepared
+
+
+def nest_pages(masks, cell, avail_w, avail_h, gap, angles, prepared=None,
+               deadline=None):
     """Place every mask on pages.
 
     ``masks`` are boolean arrays at ``cell`` user units per pixel, ``angles``
@@ -59,6 +90,24 @@ def nest_pages(masks, cell, avail_w, avail_h, gap, angles):
     if cols < 1 or rows < 1:
         raise ValueError("The page has no room left inside its margins")
     gap_cells = max(0, int(round(float(gap) / cell)))
+    if prepared is None:
+        prepared = prepare_masks(masks, angles, cols, rows, gap_cells)
+    # one FFT shape for every silhouette of this page
+    tallest = max((max((entry[3] for entry in entries), default=0)
+                   for entries in prepared), default=0)
+    widest = max((max((entry[4] for entry in entries), default=0)
+                  for entries in prepared), default=0)
+    shape = (rows + tallest - 1, cols + widest - 1)
+
+    kernels = {}
+    for entries in prepared:
+        for entry in entries:
+            angle, rotated, grown, height, width = entry
+            key = id(rotated)
+            if key not in kernels:
+                kernels[key] = np.fft.rfft2(
+                    rotated[::-1, ::-1].astype(np.float32), s=shape)
+
     remaining = list(range(len(masks)))
     pages = []
     while remaining:
@@ -66,34 +115,36 @@ def nest_pages(masks, cell, avail_w, avail_h, gap, angles):
         placed = []
         deferred = []
         for index in remaining:
-            mask = masks[index]
+            if deadline is not None and time.monotonic() > deadline:
+                return None
+            entries = prepared[index]
+            if not entries:
+                deferred.append(index)
+                continue
+            occupied_fft = None
             best = None
-            for angle in angles:
-                rotated = rotate_mask(mask, angle)
-                ink = int(rotated.sum())
-                if ink == 0:
+            for entry in entries:
+                angle, rotated, grown, height, width = entry
+                if (height > rows or width > cols
+                        or (grown.shape[0] > rows and gap_cells == 0)):
                     continue
-                if rotated.shape[0] > rows or rotated.shape[1] > cols:
-                    continue
-                if rotated.shape[0] > rows or rotated.shape[1] > cols:
-                    continue
-                # occupied holds the placed stickers *grown* by the gap, so the
-                # bare silhouette here gives exactly one gap between two of them
-                overlap = fftconvolve(occupied.astype(np.float32),
-                                      rotated.astype(np.float32)[::-1, ::-1],
-                                      mode="valid")
-                free = overlap < 0.5
+                if occupied_fft is None:
+                    occupied_fft = np.fft.rfft2(occupied.astype(np.float32),
+                                                s=shape)
+                overlap = np.fft.irfft2(
+                    occupied_fft * kernels[id(rotated)], s=shape)
+                free = overlap[:rows - height + 1, :cols - width + 1] < 0.5
                 if not free.any():
                     continue
                 position = np.argwhere(free)[0]
                 key = (int(position[0]), int(position[1]), float(angle))
                 if best is None or key < best[0]:
                     best = (key, int(position[1]), int(position[0]), angle,
-                            rotated)
+                            rotated, grown)
             if best is None:
                 deferred.append(index)
                 continue
-            _, x, y, angle, rotated = best
+            _, x, y, angle, rotated, grown = best
             _mark(occupied, rotated, x, y, gap_cells)
             placed.append((index, x * cell, y * cell, angle,
                            rotated.shape[1] * cell, rotated.shape[0] * cell))
