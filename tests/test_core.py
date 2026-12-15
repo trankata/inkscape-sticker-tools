@@ -12,6 +12,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 import sticker_core as core
+import sticker_nest as core_nest
 
 
 def make_image(alpha):
@@ -272,6 +273,31 @@ class SkylinePackingTests(unittest.TestCase):
         shelf = core.pack_pages(sizes, 202, 289, 1, 1)
         sky = core.pack_pages(sizes, 202, 289, 1, 1, strategy="skyline")
         self.assertLessEqual(len(sky), len(shelf))
+
+
+class NestTests(unittest.TestCase):
+    def test_rotates_a_sticker_that_does_not_fit_upright(self):
+        mask = np.zeros((6, 2), dtype=bool)      # 2 wide, 6 tall
+        mask[:] = True
+        pages = core_nest.nest_pages([mask], 1.0, 6.0, 3.0, 1.0, (0, 90))
+        self.assertEqual(len(pages), 1)
+        _, x, y, angle, width, height = pages[0][0]
+        self.assertEqual(angle, 90)
+        self.assertLessEqual(height, 3.0)
+
+    def test_sticker_that_cannot_fit_goes_to_the_next_page(self):
+        mask = np.ones((6, 6), dtype=bool)
+        pages = core_nest.nest_pages([mask, mask], 1.0, 6.0, 6.0, 0.0, (0,))
+        self.assertEqual(len(pages), 2)
+
+    def test_gap_is_kept_between_silhouettes(self):
+        mask = np.ones((2, 2), dtype=bool)
+        pages = core_nest.nest_pages([mask, mask], 1.0, 10.0, 10.0, 2.0, (0,))
+        self.assertEqual(len(pages), 1)
+        (_, x1, y1, _, w1, h1), (_, x2, y2, _, w2, h2) = pages[0]
+        gap_x = x2 - (x1 + w1)
+        gap_y = y2 - (y1 + h1)
+        self.assertGreaterEqual(max(gap_x, gap_y), 2.0 - 1e-6)
 
 
 class CapacityTests(unittest.TestCase):

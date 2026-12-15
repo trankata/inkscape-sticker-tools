@@ -50,6 +50,7 @@ sticker_core.py     pure geometry/image helpers (masks, offsets, packing)
 sticker_inkex.py    inkex glue (bboxes, images, pages, per-page file writer)
 sticker_trace.py    Trace Image            (+ .inx)
 sticker_size.py     Equal Size             (+ .inx)
+sticker_nest.py     silhouette nesting (used by the sheet)
 sticker_sheet.py    Sticker Sheet          (+ .inx)
 tests/              43 unit + 35 end-to-end tests
 install.sh          copies *.py/*.inx into ~/.config/inkscape/extensions/sticker_tools/

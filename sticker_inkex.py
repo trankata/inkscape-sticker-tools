@@ -257,8 +257,8 @@ def _valid(box):
     if box is None:
         return None
     left, top, right, bottom = box
-    if right < left or bottom < top:
-        return None
+    if right - left <= 1e-9 or bottom - top <= 1e-9:
+        return None                    # a line or a dot is not a sticker
     return (left, top, right, bottom)
 
 

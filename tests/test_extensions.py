@@ -683,6 +683,19 @@ class ExtensionCase(unittest.TestCase):
         self.assertIn("mark1", text)
         self.assertIn("empty1", text)
 
+    def test_sheet_can_nest_stickers(self):
+        out = self.load(
+            self.run_extension(
+                "sticker_sheet.py",
+                ["--id=img1", "--id=cut1", "--copies=2", "--gap_x=1",
+                 "--gap_y=1", "--margin=4", "--nest=true", "--nest_step=15",
+                 "--nest_tilt=45"],
+                self.sheet_document(),
+            )
+        )
+        self.assertEqual(len(self.cut_paths(out)), 2)
+        self.assertEqual(len(out.namedview.get_pages()), 1)
+
     def test_sheet_can_skip_the_per_page_files(self):
         self.load(
             self.run_extension(

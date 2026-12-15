@@ -16,8 +16,9 @@ import sys
 from pathlib import Path
 
 import inkex
-from inkex import (Group, Image, Layer, ShapeElement, TextElement,
-                   Transform, Use)
+import numpy as np
+from inkex import (Group, Image, Layer, PathElement, ShapeElement,
+                   TextElement, Transform, Use)
 
 HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
@@ -25,6 +26,7 @@ if str(HERE) not in sys.path:
 
 import sticker_core as core
 import sticker_inkex as sx
+import sticker_nest
 
 
 def _inside_mark_layer(element, mark):
@@ -194,6 +196,92 @@ def sticker_units(sources, document_path):
     return units, unmeasured
 
 
+
+def _flatten_subpath(subpath, steps=10):
+    """Cubic superpath nodes to a polyline."""
+    points = []
+    for index in range(len(subpath) - 1):
+        start = subpath[index][1]
+        c1 = subpath[index][2]
+        end = subpath[index + 1][1]
+        c2 = subpath[index + 1][0]
+        for step in range(steps):
+            t = step / steps
+            a, b, c, d = (1 - t) ** 3, 3 * (1 - t) ** 2 * t, 3 * (1 - t) * t * t, t ** 3
+            points.append((a * start[0] + b * c1[0] + c * c2[0] + d * end[0],
+                           a * start[1] + b * c1[1] + c * c2[1] + d * end[1]))
+    end = subpath[-1][1]
+    points.append((end[0], end[1]))
+    return points
+
+
+def _in_cut(element):
+    node = element.getparent()
+    while node is not None:
+        if isinstance(node, Layer):
+            return (node.label or "").strip().lower() == "cut"
+        node = node.getparent()
+    return False
+
+
+def silhouette_mask(elements, box, cell):
+    """A boolean grid of the sticker's silhouette, at ``cell`` user units."""
+    from PIL import Image, ImageDraw
+    import numpy as np
+    width = max(1, int(round((box[2] - box[0]) / cell)))
+    height = max(1, int(round((box[3] - box[1]) / cell)))
+    filled = np.zeros((height, width), dtype=bool)
+
+    def draw_path(element):
+        path = element.path.transform(element.composed_transform())
+        for subpath in path.to_superpath():
+            polygon = [((x - box[0]) / cell, (y - box[1]) / cell)
+                       for x, y in _flatten_subpath(subpath)]
+            if len(polygon) < 3:
+                continue
+            image = Image.new("1", (width, height), 0)
+            ImageDraw.Draw(image).polygon(polygon, fill=1)
+            piece = np.asarray(image, dtype=bool)
+            filled[:] ^= piece
+
+    drawn = False
+    printed = [element for element in elements
+               if isinstance(element, PathElement) and not _in_cut(element)]
+    contours = [element for element in elements if isinstance(element, PathElement)]
+    for element in printed:
+        style = (element.get("style") or "").replace(" ", "")
+        if "fill:none" in style:
+            continue
+        draw_path(element)
+        drawn = True
+        break
+    if not drawn:
+        for element in contours:
+            draw_path(element)
+            drawn = True
+            break
+    if not drawn:
+        filled[:] = True
+    return filled
+
+
+def _rotation_matrix(centre_x, centre_y, angle):
+    return sx.compose(
+        Transform(translate=(centre_x, centre_y)),
+        sx.compose(Transform(rotate=(angle,)),
+                   Transform(translate=(-centre_x, -centre_y))))
+
+
+def _placement_angle(box, mask_box, x, y, angle, width, height):
+    """Transform that puts a sticker, turned by angle, with its mask at (x,y)."""
+    centre_x = (mask_box[0] + mask_box[2]) / 2.0
+    centre_y = (mask_box[1] + mask_box[3]) / 2.0
+    left = x + width / 2.0 - centre_x
+    top = y + height / 2.0 - centre_y
+    return sx.compose(Transform(translate=(left, top)),
+                      _rotation_matrix(centre_x, centre_y, angle))
+
+
 def _placement(box, x, y, rotated):
     """Put a sticker's bounding box at (x, y), optionally turned 90 degrees."""
     left, top, right, bottom = box
@@ -275,6 +363,9 @@ class StickerSheet(inkex.EffectExtension):
         pars.add_argument("--rotate", type=inkex.Boolean, default=True)
         pars.add_argument("--save_files", type=inkex.Boolean, default=True)
         pars.add_argument("--all_objects", type=inkex.Boolean, default=False)
+        pars.add_argument("--nest", type=inkex.Boolean, default=False)
+        pars.add_argument("--nest_step", type=float, default=15.0)
+        pars.add_argument("--nest_tilt", type=float, default=45.0)
 
     def effect(self):
         if self.options.all_objects:
@@ -324,29 +415,84 @@ class StickerSheet(inkex.EffectExtension):
 
         rotate = bool(self.options.rotate)
 
-        strategy = "shelf" if wanted else "skyline"
-
-        def pack(limit):
-            return core.pack_pages(sizes, area_w, area_h,
-                                   gap_x=gap_x, gap_y=gap_y, columns=limit,
-                                   rotate=rotate, strategy=strategy)
-
-        try:
+        nest = bool(self.options.nest)
+        mask_boxes = None
+        if nest:
+            cell_size = 0.5 * mm
+            kind_masks = [silhouette_mask(elements, unit_box, cell_size)
+                          for elements, unit_box in units]
+            step = max(1.0, float(self.options.nest_step))
+            tilt = max(0.0, float(self.options.nest_tilt))
+            angles = [0.0]
+            angle = step
+            while angle <= tilt + 1e-9:
+                angles.extend((angle, -angle))
+                angle += step
+            mask_boxes = []
+            for (elements, unit_box), mask in zip(units, kind_masks):
+                ys, xs = np.nonzero(mask)
+                mask_boxes.append((
+                    unit_box[0] + xs.min() * cell_size,
+                    unit_box[1] + ys.min() * cell_size,
+                    unit_box[0] + (xs.max() + 1) * cell_size,
+                    unit_box[1] + (ys.max() + 1) * cell_size))
+            cell_masks = [kind_masks[cell % kinds] for cell in range(total)]
             try:
-                layout = pack(wanted)
-            except ValueError:
-                if not wanted:
-                    raise
-                layout = pack(0)
-        except ValueError as exc:
-            raise inkex.AbortExtension(str(exc))
+                layout = sticker_nest.nest_pages(
+                    cell_masks, cell_size, area_w, area_h,
+                    max(gap_x, gap_y), angles)
+            except ValueError as exc:
+                raise inkex.AbortExtension(str(exc))
+            if len(layout) > 1 and total <= 150:
+                areas = [float(mask.sum()) for mask in kind_masks]
+                cell_areas = [(areas[cell % kinds], 1.0) for cell in range(total)]
+                gap = max(gap_x, gap_y)
+                for parts in range(2, len(layout) + 1):
+                    groups = core.partition_by_area(cell_areas, parts)
+                    pages_try = []
+                    ok = True
+                    for group in groups:
+                        subset = [cell_masks[cell] for cell in group]
+                        try:
+                            nested = sticker_nest.nest_pages(
+                                subset, cell_size, area_w, area_h, gap, angles)
+                        except ValueError:
+                            ok = False
+                            break
+                        if len(nested) != 1:
+                            ok = False
+                            break
+                        pages_try.append([
+                            (group[entry[0]],) + tuple(entry[1:])
+                            for entry in nested[0]])
+                    if ok:
+                        layout = pages_try
+                        break
+        else:
+            strategy = "shelf" if wanted else "skyline"
 
+            def pack(limit):
+                return core.pack_pages(sizes, area_w, area_h,
+                                       gap_x=gap_x, gap_y=gap_y, columns=limit,
+                                       rotate=rotate, strategy=strategy)
+
+            try:
+                try:
+                    layout = pack(wanted)
+                except ValueError:
+                    if not wanted:
+                        raise
+                    layout = pack(0)
+            except ValueError as exc:
+                raise inkex.AbortExtension(str(exc))
+
+            pages = len(layout)
+            if pages > 1 and total <= 150:
+                even = balanced_layout(pages, sizes, area_w, area_h,
+                                       gap_x, gap_y, wanted, rotate, strategy)
+                if even is not None and len(even) <= pages:
+                    layout = even
         pages = len(layout)
-        if pages > 1 and total <= 150:
-            even = balanced_layout(pages, sizes, area_w, area_h,
-                                   gap_x, gap_y, wanted, rotate, strategy)
-            if even is not None and len(even) <= pages:
-                layout = even
         start_page = max(1, int(self.options.page))
         first_index = start_page - 1
         last_index = first_index + pages - 1
@@ -376,9 +522,16 @@ class StickerSheet(inkex.EffectExtension):
         cell_origins = [None] * total
         for page_offset, group in enumerate(layout):
             left, top, _width, _height = self._page_rect(first_index + page_offset)
-            for index, px, py, _w, _h, turned in group:
-                cell_origins[index] = (left + margin + px, top + margin + py,
-                                       turned)
+            for entry in group:
+                index, px, py = entry[0], entry[1], entry[2]
+                if nest:
+                    _index, _px, _py, angle, width, height = entry
+                    cell_origins[index] = (left + margin + px, top + margin + py,
+                                           angle, width, height)
+                else:
+                    _index, _px, _py, _w, _h, turned = entry
+                    cell_origins[index] = (left + margin + px, top + margin + py,
+                                           turned)
 
         initial = {}
         for elements, _box in units:
@@ -389,8 +542,14 @@ class StickerSheet(inkex.EffectExtension):
         for kind, (elements, box) in enumerate(units):
             cells = list(range(kind, total, kinds))
             for cell in cells:
-                x, y, turned = cell_origins[cell]
-                matrix = _placement(box, x, y, turned)
+                origin = cell_origins[cell]
+                if nest:
+                    x, y, angle, width, height = origin
+                    matrix = _placement_angle(box, mask_boxes[kind], x, y,
+                                              angle, width, height)
+                else:
+                    x, y, turned = origin
+                    matrix = _placement(box, x, y, turned)
                 if cell == cells[0]:
                     for element in elements:
                         element.transform = sx.compose(matrix, initial[element])
