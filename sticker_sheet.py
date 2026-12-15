@@ -535,6 +535,7 @@ class StickerSheet(inkex.EffectExtension):
                 deadline = None
                 best_layout = None
                 best_score = None
+                stale = 0
                 count = len(masks_in)
                 for trial in range(attempts):
                     order = list(range(count))
@@ -557,7 +558,10 @@ class StickerSheet(inkex.EffectExtension):
                         best_layout = [
                             [(order[entry[0]],) + tuple(entry[1:])
                              for entry in page] for page in trial_layout]
-                    if best_score[0] <= needed:
+                        stale = 0
+                    else:
+                        stale += 1
+                    if best_score[0] <= needed or stale >= 12:
                         break
                 return best_layout
 
