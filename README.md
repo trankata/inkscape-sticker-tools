@@ -115,8 +115,7 @@ Every run writes what it measured and the factor it used to
 | Arrange everything in the document | Ignores the selection and arranges every sticker in the document (the Mark layer is still left alone). Handy when a selection does not pick everything up. |
 | Put the sheet on page | 1 = first page. More pages are added when the copies do not fit. |
 | New pages go | `to the right` (default) or `below`. |
-| Nest (turn stickers to any angle) | Off by default. Places every sticker by its real silhouette, tilted up to "Largest tilt" degrees, with the gap kept between the printed outlines. Slower, and the sheet looks less neat. |
-| Nesting angle step / Largest tilt (degrees) | Which tilts to try, e.g. every 15° up to ±45°. |
+| Nest (turn stickers to any angle) | Off by default. Places every sticker by its real silhouette — upright, sideways or leaning up to 45° either way (multiples of 15°) — with the gap kept between the printed outlines. Slower, and the sheet looks less neat. Falls back to the plain packing when that needs fewer pages. |
 | Turn stickers 90° | Turns a sticker only when it does not fit the other way. Note that it is printed sideways too. |
 | Save one cut-ready SVG per page | Writes `mydoc_sheet1.svg` ... into a `mydoc_sheets/` folder next to the document. |
 

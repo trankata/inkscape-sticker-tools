@@ -25,10 +25,6 @@ and one cut-ready SVG per page is written next to the document.</param>
          gui-text="Put the sheet on page">1</param>
   <param name="nest" type="bool"
          gui-text="Nest (turn stickers to any angle)">false</param>
-  <param name="nest_step" type="float" min="1" max="90" precision="0"
-         gui-text="Nesting angle step (degrees)">15</param>
-  <param name="nest_tilt" type="float" min="0" max="180" precision="0"
-         gui-text="Largest tilt from upright (degrees)">45</param>
   <param name="rotate" type="bool"
          gui-text="Turn stickers 90° when that saves space">true</param>
   <param name="all_objects" type="bool"

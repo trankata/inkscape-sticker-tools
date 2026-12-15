@@ -688,8 +688,7 @@ class ExtensionCase(unittest.TestCase):
             self.run_extension(
                 "sticker_sheet.py",
                 ["--id=img1", "--id=cut1", "--copies=2", "--gap_x=1",
-                 "--gap_y=1", "--margin=4", "--nest=true", "--nest_step=15",
-                 "--nest_tilt=45"],
+                 "--gap_y=1", "--margin=4", "--nest=true"],
                 self.sheet_document(),
             )
         )

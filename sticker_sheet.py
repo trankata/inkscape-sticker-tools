@@ -77,6 +77,13 @@ def _unit_box(element, document_path):
 
 STICKER_ATTR = "data-sticker"
 
+# Tilts the nesting may use: upright and sideways, each leaning a little.
+NEST_ANGLES = sorted({0.0, 90.0} | {
+    (base + tilt) % 360.0
+    for base in (0.0, 90.0)
+    for tilt in (15.0, -15.0, 30.0, -30.0, 45.0, -45.0)
+})
+
 
 def document_sources(svg):
     """Every drawable in the document, without the Mark layer.
@@ -420,8 +427,6 @@ class StickerSheet(inkex.EffectExtension):
         pars.add_argument("--save_files", type=inkex.Boolean, default=True)
         pars.add_argument("--all_objects", type=inkex.Boolean, default=False)
         pars.add_argument("--nest", type=inkex.Boolean, default=False)
-        pars.add_argument("--nest_step", type=float, default=15.0)
-        pars.add_argument("--nest_tilt", type=float, default=45.0)
 
     def effect(self):
         if self.options.all_objects:
@@ -502,20 +507,7 @@ class StickerSheet(inkex.EffectExtension):
             kind_masks = [silhouette_mask(elements, unit_box, cell_size,
                                           document_path)
                           for elements, unit_box in units]
-            step = max(1.0, float(self.options.nest_step))
-            tilt = max(0.0, float(self.options.nest_tilt))
-            # very small steps multiply the work without helping the packing
-            if tilt > 0:
-                step = max(step, tilt / 5.0)
-            # upright and sideways, each tilted by up to the given angle
-            candidates = {0.0, 90.0}
-            angle = step
-            while angle <= tilt + 1e-9:
-                for base in (0.0, 90.0):
-                    candidates.add((base + angle) % 360.0)
-                    candidates.add((base - angle) % 360.0)
-                angle += step
-            angles = sorted(candidates)
+            angles = list(NEST_ANGLES)
             mask_boxes = []
             for (elements, unit_box), mask in zip(units, kind_masks):
                 ys, xs = np.nonzero(mask)
