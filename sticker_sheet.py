@@ -100,6 +100,8 @@ def document_sources(svg):
     for element in svg.iterdescendants():
         if isinstance(element, (Layer, Group)):
             continue
+        if element.tag_name == "tspan":
+            continue                      # part of its text, never a sticker
         if isinstance(element, TextElement):
             if sx.is_definition(element):
                 continue
@@ -683,6 +685,26 @@ class StickerSheet(inkex.EffectExtension):
             for element in elements:
                 initial[element] = element.transform
 
+        def placed_transform(element, matrix):
+            """``matrix`` (document space) applied through the element's parent.
+
+            The element's transform lives in its parent's coordinates; a parent
+            with a scale or a move would otherwise act on the placed sticker a
+            second time.
+            """
+            own = sx.compose(matrix, initial[element])
+            parent = element.getparent()
+            if parent is None:
+                return own
+            try:
+                parent_matrix = parent.composed_transform()
+                inverse = sx.invert(parent_matrix)
+            except ValueError:
+                return own
+            return sx.compose(inverse, sx.compose(matrix,
+                                                   sx.compose(parent_matrix,
+                                                              initial[element])))
+
         copy_number = 0
         for kind, (elements, box) in enumerate(units):
             cells = list(range(kind, total, kinds))
@@ -697,7 +719,7 @@ class StickerSheet(inkex.EffectExtension):
                     matrix = _placement(box, x, y, turned)
                 if cell == cells[0]:
                     for element in elements:
-                        element.transform = sx.compose(matrix, initial[element])
+                        element.transform = placed_transform(element, matrix)
                     continue
                 # copies get their own marker, so a later run still knows which
                 # parts belong together (and never merges two copies)
@@ -707,8 +729,7 @@ class StickerSheet(inkex.EffectExtension):
                     marker = element.get(STICKER_ATTR)
                     if marker:
                         duplicate.set(STICKER_ATTR, f"{marker}#{copy_number}")
-                    duplicate.transform = sx.compose(matrix,
-                                                     initial[element])
+                    duplicate.transform = placed_transform(element, matrix)
 
         pages_before = len(self.svg.namedview.get_pages())
         self._trim_empty_pages(document_path)

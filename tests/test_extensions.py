@@ -755,6 +755,49 @@ class ExtensionCase(unittest.TestCase):
         self.assertEqual(len(markers), 1)
         self.assertIsNotNone(cuts[0].get("data-sticker"))
 
+    def test_sheet_places_a_sticker_inside_a_scaled_group(self):
+        # a composition scaled down by its group: boxes and placement must use
+        # document space, not the group's own units
+        svg = svg_document(
+            '<g inkscape:groupmode="layer" inkscape:label="Art">'
+            '<g id="scaled" transform="scale(0.5)">'
+            '<image id="img1" x="20" y="30" width="40" height="40" '
+            'xlink:href="blob.png"/></g></g>'
+            '<g inkscape:groupmode="layer" inkscape:label="Cut">'
+            '<g id="scaledcut" transform="scale(0.5)">'
+            '<path id="cut1" d="M 20,30 L 60,30 L 60,70 L 20,70 Z" '
+            'style="fill:none;stroke:#ff0000"/></g></g>'
+        )
+        out = self.load(
+            self.run_extension(
+                "sticker_sheet.py",
+                ["--id=img1", "--id=cut1", "--copies=2", "--gap_x=1",
+                 "--gap_y=1", "--margin=4"],
+                svg,
+            )
+        )
+        cuts = sorted(self.cut_paths(out), key=lambda el: self.bbox(el)[0])
+        self.assertEqual(len(cuts), 2)
+        for path in cuts:
+            box = self.bbox(path)
+            self.assertAlmostEqual(box[2] - box[0], 20.0, delta=1.5)
+            self.assertAlmostEqual(box[3] - box[1], 20.0, delta=1.5)
+        self.assertAlmostEqual(self.bbox(cuts[1])[0] - self.bbox(cuts[0])[2],
+                               1.0, delta=0.2)
+
+    def test_sheet_ignores_tspans(self):
+        svg = svg_document(
+            '<g inkscape:groupmode="layer" inkscape:label="Art">'
+            '<text id="t1" x="50" y="100" style="font-size:20px">'
+            '<tspan id="ts1" x="50" y="100">HELLO</tspan></text>'
+            '<image id="img1" x="20" y="30" width="40" height="40" '
+            'xlink:href="blob.png"/></g>'
+        )
+        import sticker_sheet
+        root = inkex.load_svg(io.BytesIO(svg.encode())).getroot()
+        sources, _ = sticker_sheet.document_sources(root)
+        self.assertEqual([el.get("id") for el in sources], ["t1", "img1"])
+
     def test_sheet_balances_the_last_page(self):
         out = self.load(
             self.run_extension(

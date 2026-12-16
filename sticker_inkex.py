@@ -262,27 +262,53 @@ def _valid(box):
     return (left, top, right, bottom)
 
 
+def _transform_box(box, transform):
+    """The axis-aligned box around ``box`` after ``transform``."""
+    if transform is None:
+        return box
+    corners = [transform.apply_to_point(point)
+               for point in ((box[0], box[1]), (box[2], box[1]),
+                             (box[0], box[3]), (box[2], box[3]))]
+    xs = [point[0] for point in corners]
+    ys = [point[1] for point in corners]
+    return (min(xs), min(ys), max(xs), max(ys))
+
+
+def _node_bbox(node, document_path):
+    """A leaf's box in document units (ancestor transforms applied)."""
+    if isinstance(node, inkex.Image):
+        return _image_bbox(node, document_path)
+    try:
+        path = node.path
+    except Exception:
+        path = None
+    if path is not None:
+        try:
+            box = path.transform(node.composed_transform()).bounding_box()
+            return (box.left, box.top, box.right, box.bottom)
+        except Exception:
+            pass
+    try:
+        box = node.bounding_box()
+    except Exception:
+        return None
+    if box is None:
+        return None
+    return _transform_box((box.left, box.top, box.right, box.bottom),
+                          node.composed_transform())
+
+
 def element_bbox(element, document_path=None):
     """Axis-aligned bounding box in document units: (left, top, right, bottom).
 
-    inkex's own Image.bounding_box() ignores transformed ancestors, so images
-    are measured here from their real placement matrix.
+    inkex's own bounding_box() ignores transformed ancestors (a scaled or
+    moved group), so every leaf is measured through its composed transform.
     """
     boxes = []
     for node in element.iter():
         if len(node):
             continue
-        box = None
-        if isinstance(node, inkex.Image):
-            box = _image_bbox(node, document_path)
-        if box is None:
-            try:
-                bb = node.bounding_box()
-            except Exception:
-                bb = None
-            if bb is not None:
-                box = (bb.left, bb.top, bb.right, bb.bottom)
-        box = _valid(box)
+        box = _valid(_node_bbox(node, document_path))
         if box:
             boxes.append(box)
     if boxes:
@@ -292,11 +318,8 @@ def element_bbox(element, document_path=None):
             max(box[2] for box in boxes),
             max(box[3] for box in boxes),
         )
-    try:
-        bb = element.bounding_box()
-    except Exception:
-        bb = None
-    return _valid(None if bb is None else (bb.left, bb.top, bb.right, bb.bottom))
+    box = _valid(_node_bbox(element, document_path))
+    return box
 
 
 def page_box(page, svg):
