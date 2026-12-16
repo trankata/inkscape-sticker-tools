@@ -551,9 +551,7 @@ class StickerTrace(inkex.EffectExtension):
         mask = core.smooth_mask(mask, max(0.5, 0.15 * per_mm))
         mask = core.fill_internal_holes(mask)
 
-        def contour(offset_mm):
-            grown, origin_x, origin_y = core.offset_masks(
-                mask, [offset_mm * per_mm])[0]
+        def contour(grown, origin_x, origin_y):
             if not grown.any():
                 return None
             data, potrace_transform = core.trace_mask(grown)
@@ -565,6 +563,10 @@ class StickerTrace(inkex.EffectExtension):
                 scale=(rendered["scale_x"], rendered["scale_y"])))
             return path.transform(Transform(
                 translate=(rendered["x0"], rendered["y0"])))
+
+        # one distance transform serves every offset
+        grown_masks = core.offset_masks(
+            mask, [offset * per_mm for _kind, offset, _color in requests])
 
         marker = self.svg.get_unique_id("sticker")
         for element in sources:
@@ -578,8 +580,9 @@ class StickerTrace(inkex.EffectExtension):
         into = _into(parent)
         cut_into = _into(cut_layer) if cut_layer is not None else Transform()
         position = parent.index(first)
-        for kind, offset, color in requests:
-            path = contour(offset)
+        for (kind, offset, color), (grown, origin_x, origin_y) in zip(
+                requests, grown_masks):
+            path = contour(grown, origin_x, origin_y)
             if path is None:
                 continue
             element = PathElement()
