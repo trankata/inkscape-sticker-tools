@@ -616,6 +616,33 @@ class ExtensionCase(unittest.TestCase):
     @unittest.skipUnless(shutil.which("inkscape")
                          or shutil.which("rsvg-convert"),
                          "needs inkscape or rsvg-convert")
+    def test_trace_sees_text_inside_tspans(self):
+        # the text sits far below the square; if its tspan were hidden the
+        # outline would stop at the square
+        svg = svg_document(
+            '<g inkscape:groupmode="layer" inkscape:label="Print">'
+            '<g id="composition">'
+            '<rect id="r1" x="40" y="40" width="80" height="60" '
+            'style="fill:#3366cc"/>'
+            '<text id="t1" x="50" y="200" style="font-size:14px">'
+            '<tspan id="ts1" x="50" y="200">HELLO</tspan></text></g></g>'
+        )
+        out = self.load(
+            self.run_extension(
+                "sticker_trace.py",
+                ["--id=composition", "--cut=true", "--cut_offset=1",
+                 "--bg=false"],
+                svg,
+            )
+        )
+        cuts = self.cut_paths(out)
+        self.assertEqual(len(cuts), 1)
+        self.assertGreater(self.bbox(cuts[0])[3], 195.0,
+                           "the text in its tspan was left out of the outline")
+
+    @unittest.skipUnless(shutil.which("inkscape")
+                         or shutil.which("rsvg-convert"),
+                         "needs inkscape or rsvg-convert")
     def test_trace_outlines_a_mixed_group(self):
         svg = svg_document(
             '<g inkscape:groupmode="layer" inkscape:label="Print">'

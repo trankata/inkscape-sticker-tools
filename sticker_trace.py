@@ -138,7 +138,13 @@ def _render_copy(svg, sources, document_path):
     """A copy of the document showing only the sources, unchanged otherwise."""
     data = inkex.etree.tostring(svg)
     root = inkex.load_svg(io.BytesIO(data)).getroot()
-    selected = {element.get("id") for element in sources if element.get("id")}
+    required = set()
+    for element in sources:
+        if element.get("id"):
+            required.add(element.get("id"))
+        for child in element.iterdescendants():
+            if child.get("id"):
+                required.add(child.get("id"))
 
     for element in root.iterdescendants():
         if isinstance(element, (inkex.Group, inkex.Layer)):
@@ -147,7 +153,7 @@ def _render_copy(svg, sources, document_path):
             continue
         if sx.is_definition(element):
             continue
-        if element.get("id") in selected:
+        if element.get("id") in required:
             element.attrib.pop("filter", None)
             style = element.get("style")
             if style and "filter:" in style:
