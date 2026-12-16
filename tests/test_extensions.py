@@ -616,6 +616,42 @@ class ExtensionCase(unittest.TestCase):
     @unittest.skipUnless(shutil.which("inkscape")
                          or shutil.which("rsvg-convert"),
                          "needs inkscape or rsvg-convert")
+    def test_trace_background_follows_a_group_transform(self):
+        # the group is moved by translate(20, 30): the outline and the
+        # background must land in document space, not be moved again
+        svg = svg_document(
+            '<g inkscape:groupmode="layer" inkscape:label="Print">'
+            '<g id="composition" transform="translate(20,30)">'
+            '<rect id="r1" x="20" y="20" width="40" height="40" '
+            'style="fill:#3366cc"/></g></g>'
+        )
+        out = self.load(
+            self.run_extension(
+                "sticker_trace.py",
+                ["--id=composition", "--cut=true", "--cut_offset=1",
+                 "--bg=true", "--bg_offset=2", "--bg_color=#ffffff"],
+                svg,
+            )
+        )
+        def placed(element):
+            box = element.path.transform(
+                element.composed_transform()).bounding_box()
+            return (box.left, box.top, box.right, box.bottom)
+
+        cut = placed(self.cut_paths(out)[0])
+        for got, expected in zip(cut, (39.0, 49.0, 81.0, 91.0)):
+            self.assertAlmostEqual(got, expected, delta=1.5)
+        backgrounds = [el for el in out.xpath(".//svg:path")
+                       if "fill:#ffffff"
+                       in (el.get("style") or "").replace(" ", "")]
+        self.assertEqual(len(backgrounds), 1)
+        background = placed(backgrounds[0])
+        for got, expected in zip(background, (38.0, 48.0, 82.0, 92.0)):
+            self.assertAlmostEqual(got, expected, delta=1.5)
+
+    @unittest.skipUnless(shutil.which("inkscape")
+                         or shutil.which("rsvg-convert"),
+                         "needs inkscape or rsvg-convert")
     def test_trace_sees_text_inside_tspans(self):
         # the text sits far below the square; if its tspan were hidden the
         # outline would stop at the square

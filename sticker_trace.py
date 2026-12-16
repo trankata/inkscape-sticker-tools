@@ -404,6 +404,19 @@ def _style(color):
     return f"fill:{color};stroke:none"
 
 
+def _into(parent):
+    """Transform for a document-space path inserted into ``parent``.
+
+    A group (or a layer) may carry a transform of its own; a path written in
+    document coordinates would be moved a second time unless it is pulled back
+    into the parent's coordinates first.
+    """
+    try:
+        return sx.invert(parent.composed_transform())
+    except ValueError:
+        return Transform()
+
+
 class StickerTrace(inkex.EffectExtension):
     def add_arguments(self, pars):
         pars.add_argument("--threshold", type=int, default=128)
@@ -496,18 +509,22 @@ class StickerTrace(inkex.EffectExtension):
                 shadow=self.options.shadow)
             if clip is not None:
                 sx.clip_to_path(image, str(clip))
+            parent = image.getparent()
+            into = _into(parent) if parent is not None else Transform()
+            cut_into = _into(cut_layer) if cut_layer is not None else Transform()
             for (kind, _offset, color), path in zip(requests, paths):
                 if path is None:
                     continue
                 element = PathElement()
-                element.set("d", str(path))
                 element.set(STICKER_ATTR, marker)
                 if kind == "cut":
+                    element.set("d", str(path.transform(cut_into)))
                     element.set(
                         "style", CUT_STYLE.format(color=CUT_COLOR, width=cut_width)
                     )
                     cut_layer.append(element)
                 else:
+                    element.set("d", str(path.transform(into)))
                     element.set("style", _style(color))
                     image.addprevious(element)
 
@@ -556,20 +573,23 @@ class StickerTrace(inkex.EffectExtension):
         parent = first.getparent()
         if parent is None:
             parent = self.svg
+        into = _into(parent)
+        cut_into = _into(cut_layer) if cut_layer is not None else Transform()
         position = parent.index(first)
         for kind, offset, color in requests:
             path = contour(offset)
             if path is None:
                 continue
             element = PathElement()
-            element.set("d", str(path))
             element.set(STICKER_ATTR, marker)
             if kind == "cut":
+                element.set("d", str(path.transform(cut_into)))
                 element.set(
                     "style", CUT_STYLE.format(color=CUT_COLOR, width=cut_width)
                 )
                 cut_layer.append(element)
             else:
+                element.set("d", str(path.transform(into)))
                 element.set("style", _style(color))
                 parent.insert(position, element)
                 position += 1
@@ -588,20 +608,22 @@ class StickerTrace(inkex.EffectExtension):
         except ValueError:
             inverse = Transform()
 
+        cut_into = _into(cut_layer) if cut_layer is not None else Transform()
         for piece in pieces:
             marker = self.svg.get_unique_id("sticker")
             for (kind, _offset, color), path in zip(requests, piece["paths"]):
                 if path is None:
                     continue
                 element = PathElement()
-                element.set("d", str(path))
                 element.set(STICKER_ATTR, marker)
                 if kind == "cut":
+                    element.set("d", str(path.transform(cut_into)))
                     element.set(
                         "style", CUT_STYLE.format(color=CUT_COLOR, width=cut_width)
                     )
                     cut_layer.append(element)
                 else:
+                    element.set("d", str(path.transform(inverse)))
                     element.set("style", _style(color))
                     image.addprevious(element)
             art = _piece_image(piece)
