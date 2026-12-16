@@ -457,6 +457,15 @@ class StickerSheet(inkex.EffectExtension):
             raise inkex.AbortExtension("The selection has no visible size")
 
         kinds = len(units)
+        bare = [unit for unit in units
+                if all(_in_cut_layer(el) for el in unit[0])]
+        if bare:
+            inkex.errormsg(
+                f"Warning: {len(bare)} of {kinds} sticker kinds have only a "
+                "cutting contour and no artwork — probably an old contour "
+                "left from an earlier trace. Delete it (or trace again so the "
+                "contour and the artwork share one sticker marker)."
+            )
         copies = max(1, int(self.options.copies))
         total = kinds * copies
         sizes = []
