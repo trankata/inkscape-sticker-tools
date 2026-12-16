@@ -898,6 +898,33 @@ class ExtensionCase(unittest.TestCase):
         self.assertEqual(len(out.xpath(".//svg:image")), 2)
         self.assertEqual(len(self.cut_paths(out)), 2)
 
+    def test_sheet_moves_a_clipped_group_as_a_whole(self):
+        # the clip path lives in the group's own space: the group has to move
+        # (and be duplicated) together with its parts
+        svg = svg_document(
+            '<defs><clipPath id="c1">'
+            '<rect x="20" y="30" width="40" height="40"/></clipPath></defs>'
+            '<g inkscape:groupmode="layer" inkscape:label="Art">'
+            '<g id="clipped" clip-path="url(#c1)" data-sticker="s1">'
+            '<image id="img1" x="20" y="30" width="40" height="40" '
+            'xlink:href="blob.png"/></g></g>'
+            '<g inkscape:groupmode="layer" inkscape:label="Cut">'
+            '<path id="cut1" data-sticker="s1" '
+            'd="M 20,30 L 60,30 L 60,70 L 20,70 Z" '
+            'style="fill:none;stroke:#ff0000"/></g>'
+        )
+        out = self.load(
+            self.run_extension(
+                "sticker_sheet.py",
+                ["--all_objects=true", "--copies=2", "--gap_x=4",
+                 "--gap_y=4", "--margin=10"],
+                svg,
+            )
+        )
+        self.assertEqual(len(out.xpath(".//svg:g[@clip-path]")), 2)
+        self.assertEqual(len(out.xpath(".//svg:image")), 2)
+        self.assertEqual(len(self.cut_paths(out)), 2)
+
     def test_sheet_balances_the_last_page(self):
         out = self.load(
             self.run_extension(

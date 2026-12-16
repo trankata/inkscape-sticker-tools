@@ -149,6 +149,55 @@ def _overlap(a, b):
     return a[2] > b[0] and a[0] < b[2] and a[3] > b[1] and a[1] < b[3]
 
 
+def _clipped_group(element):
+    """The nearest group whose clip path or mask would break if only the
+    leaf moved (the clip lives in the group's own coordinate space)."""
+    node = element.getparent()
+    while node is not None and node.tag_name != "svg":
+        if isinstance(node, (Group, Layer)):
+            style = node.get("style") or ""
+            if (node.get("clip-path") or node.get("mask")
+                    or "clip-path:" in style or "mask:" in style):
+                return node
+        node = node.getparent()
+    return None
+
+
+def _collapse_clipped(elements):
+    """Move clipped groups as a whole instead of their parts.
+
+    The marker moves to the group as well (and off its parts), so the group is
+    what gets duplicated and renamed.
+    """
+    result = []
+    seen = set()
+    for element in elements:
+        group = _clipped_group(element)
+        if group is not None:
+            markers = {node.get(STICKER_ATTR)
+                       for node in group.iterdescendants()
+                       if node.get(STICKER_ATTR)}
+            if element.get(STICKER_ATTR):
+                markers.add(element.get(STICKER_ATTR))
+            if len(markers) > 1:
+                group = None
+        target = group if group is not None else element
+        if id(target) in seen:
+            continue
+        seen.add(id(target))
+        if group is not None:
+            marker = target.get(STICKER_ATTR)
+            if not marker:
+                marker = element.get(STICKER_ATTR)
+                if marker:
+                    target.set(STICKER_ATTR, marker)
+            if marker:
+                for node in target.iterdescendants():
+                    node.attrib.pop(STICKER_ATTR, None)
+        result.append(target)
+    return result
+
+
 def _unit_has_artwork(elements):
     """True when a unit holds more than cutting contours (groups included)."""
     for element in elements:
@@ -286,6 +335,7 @@ def sticker_units(sources, document_path):
         elements = [leftovers[index][1] for index in indices]
         units.append((elements, _union([leftovers[index][0] for index in indices])))
 
+    units = [(_collapse_clipped(elements), box) for elements, box in units]
     units.sort(key=lambda unit: (round(unit[1][1], 6), round(unit[1][0], 6)))
     return units, unmeasured
 
