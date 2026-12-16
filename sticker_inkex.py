@@ -538,16 +538,30 @@ def write_sheet_files(svg, document_path, page_rects):
                 if parent is not None:
                     parent.remove(element)
 
-        root.set("viewBox",
-                 f"{page_x:g} {page_y:g} {page_w:g} {page_h:g}")
+        # bring the page to the origin: a page at 210,0 leaves the SVG with
+        # an offset viewBox and the same page written with x="210" — Inkscape
+        # then shows an empty page and printing/SkyCut see nothing
+        if page_x or page_y:
+            wrapper = etree.Element(f"{{{SVG_NS}}}g")
+            wrapper.set("id", "page-origin")
+            wrapper.set("transform", f"translate({-page_x:g},{-page_y:g})")
+            for child in list(root):
+                if _local_name(child.tag) in ("namedview", "defs", "metadata",
+                                              "title", "desc", "style"):
+                    continue
+                root.remove(child)
+                wrapper.append(child)
+            root.append(wrapper)
+
+        root.set("viewBox", f"0 0 {page_w:g} {page_h:g}")
         namedview = _namedview(root)
         if namedview is not None:
             for old in list(namedview):
                 if _local_name(old.tag) == "page":
                     namedview.remove(old)
             page = etree.SubElement(namedview, page_tag)
-            page.set("x", f"{page_x:g}")
-            page.set("y", f"{page_y:g}")
+            page.set("x", "0")
+            page.set("y", "0")
             page.set("width", f"{page_w:g}")
             page.set("height", f"{page_h:g}")
 
