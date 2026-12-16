@@ -853,18 +853,16 @@ class StickerSheet(inkex.EffectExtension):
         rects = []
         for index in range(len(pages)):
             rects.append(sx.page_rect(self.svg, index))
-        if not document_path:
-            inkex.errormsg(
-                f"{total} stickers on {len(rects)} pages. Save the document "
-                "first to also get one cut-ready SVG per page."
-            )
-            return
         try:
             written = sx.write_sheet_files(self.svg, document_path, rects)
         except OSError as exc:
             inkex.errormsg(f"Could not write the per-page files: {exc}")
             return
-        _ = written  # the files appear next to the document
+        if written and not document_path:
+            folder = written[0].parent
+            inkex.errormsg(
+                "The document is not saved yet, so the per-page files were "
+                f"written to {folder}")
 
 
 if __name__ == "__main__":

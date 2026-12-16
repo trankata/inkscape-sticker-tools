@@ -111,8 +111,11 @@ class ExtensionCase(unittest.TestCase):
         self.addCleanup(lambda: __import__("shutil").rmtree(self.tmp, ignore_errors=True))
         write_blob(self.tmp / "blob.png")
 
-    def run_extension(self, script, args, svg_text, document=True):
+    def run_extension(self, script, args, svg_text, document=True,
+                      extra_env=None):
         env = dict(os.environ)
+        if extra_env:
+            env.update(extra_env)
         env["PYTHONPATH"] = os.pathsep.join(
             [str(INKEX_DIR)] + ([env["PYTHONPATH"]] if env.get("PYTHONPATH") else [])
         )
@@ -592,6 +595,22 @@ class ExtensionCase(unittest.TestCase):
         self.assertAlmostEqual(bottom - top, 210.0, delta=0.6)
         self.assertAlmostEqual(left, 4.0 + (202.0 - 20.0) / 2.0, delta=0.6)
         self.assertAlmostEqual(top, 4.0 + (289.0 - 210.0) / 2.0, delta=0.6)
+
+    def test_sheet_files_are_written_for_an_unsaved_document(self):
+        out = self.load(
+            self.run_extension(
+                "sticker_sheet.py",
+                ["--id=img1", "--id=cut1", "--copies=30", "--gap_x=4",
+                 "--gap_y=4", "--margin=10"],
+                self.sheet_document(), document=False,
+                extra_env={"HOME": str(self.tmp)},
+            )
+        )
+        self.assertEqual(len(out.namedview.get_pages()), 2)
+        folder = self.tmp / "untitled_sheets"
+        self.assertTrue((folder / "untitled_sheet1.svg").exists(),
+                        "per-page file missing for an unsaved document")
+        self.assertTrue((folder / "untitled_sheet2.svg").exists())
 
     def test_sheet_balances_the_last_page(self):
         out = self.load(

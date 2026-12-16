@@ -443,6 +443,21 @@ def _has_drawables(root):
     return False
 
 
+def sheet_folder(document_path):
+    """Where the per-page files go, and the stem of their names.
+
+    Next to the document when it has been saved.  A never-saved document has
+    no folder of its own, so the files go to ``untitled_sheets`` on the
+    Desktop (or in the home folder) instead of silently doing nothing.
+    """
+    if document_path:
+        document = Path(document_path)
+        return document.parent / f"{document.stem}_sheets", document.stem
+    desktop = Path.home() / "Desktop"
+    base = desktop if desktop.is_dir() else Path.home()
+    return base / "untitled_sheets", "untitled"
+
+
 def write_sheet_files(svg, document_path, page_rects):
     """Write one cut-ready SVG per page, next to the document.
 
@@ -451,12 +466,11 @@ def write_sheet_files(svg, document_path, page_rects):
     """
     from lxml import etree
 
-    document = Path(document_path)
-    folder = document.parent / f"{document.stem}_sheets"
+    folder, stem = sheet_folder(document_path)
     if len(page_rects) < 2:
         # one page needs no per-page copies; drop any left from earlier runs
         if folder.is_dir():
-            for stale in folder.glob(f"{document.stem}_sheet*.svg"):
+            for stale in folder.glob(f"{stem}_sheet*.svg"):
                 try:
                     stale.unlink()
                 except OSError:
@@ -516,13 +530,13 @@ def write_sheet_files(svg, document_path, page_rects):
         folder.mkdir(exist_ok=True)
         if not _has_drawables(root):
             continue                      # empty page: no file for it
-        target_path = folder / f"{document.stem}_sheet{index + 1}.svg"
+        target_path = folder / f"{stem}_sheet{index + 1}.svg"
         target_path.write_bytes(etree.tostring(
             root, xml_declaration=True, encoding="UTF-8", standalone=False))
         written.append(target_path)
 
     # drop files of pages that no longer exist
-    for stale in folder.glob(f"{document.stem}_sheet*.svg"):
+    for stale in folder.glob(f"{stem}_sheet*.svg"):
         if stale not in written:
             try:
                 stale.unlink()
