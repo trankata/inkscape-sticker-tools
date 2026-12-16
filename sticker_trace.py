@@ -35,7 +35,7 @@ CUT_COLOR = "#ff0000"
 STICKER_ATTR = "data-sticker"
 CUT_STYLE = (
     "fill:none;stroke:{color};stroke-width:{width:.4f};"
-    "stroke-linejoin:round;stroke-linecap:round"
+    "stroke-linejoin:round;stroke-linecap:round;filter:none"
 )
 
 
@@ -147,20 +147,21 @@ def _render_copy(svg, sources, document_path):
                 required.add(child.get("id"))
 
     for element in root.iterdescendants():
+        # drop every filter (shadows would enlarge the outline); this also
+        # covers groups and layers, not just the selected leaves
+        element.attrib.pop("filter", None)
+        style = element.get("style") or ""
+        if "filter:" in style:
+            element.set("style", ";".join(
+                part for part in style.split(";")
+                if part and not part.strip().startswith("filter")))
         if isinstance(element, (inkex.Group, inkex.Layer)):
             continue
         if not isinstance(element, _DRAWABLES):
             continue
         if sx.is_definition(element):
             continue
-        if element.get("id") in required:
-            element.attrib.pop("filter", None)
-            style = element.get("style")
-            if style and "filter:" in style:
-                element.set("style", ";".join(
-                    part for part in style.split(";")
-                    if part and not part.strip().startswith("filter")))
-        else:
+        if element.get("id") not in required:
             style = element.get("style") or ""
             element.set("style", style.rstrip(";") + ";display:none")
 
@@ -401,7 +402,8 @@ def _piece_image(piece):
 
 
 def _style(color):
-    return f"fill:{color};stroke:none"
+    # filter:none so a shadow on the group does not cling to the background
+    return f"fill:{color};stroke:none;filter:none"
 
 
 def _into(parent):

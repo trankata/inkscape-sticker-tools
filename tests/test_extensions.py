@@ -652,6 +652,39 @@ class ExtensionCase(unittest.TestCase):
     @unittest.skipUnless(shutil.which("inkscape")
                          or shutil.which("rsvg-convert"),
                          "needs inkscape or rsvg-convert")
+    def test_trace_ignores_a_shadow_filter(self):
+        def document(style):
+            return svg_document(
+                '<defs><filter id="blur" x="-0.5" y="-0.5" width="2" '
+                'height="2"><feGaussianBlur in="SourceGraphic" '
+                'stdDeviation="5"/></filter></defs>'
+                '<g inkscape:groupmode="layer" inkscape:label="Print">'
+                f'<g id="composition" style="{style}">'
+                '<rect id="r1" x="40" y="40" width="80" height="60" '
+                'style="fill:#3366cc"/></g></g>'
+            )
+        plain = self.load(self.run_extension(
+            "sticker_trace.py",
+            ["--id=composition", "--cut=true", "--cut_offset=1",
+             "--bg=true", "--bg_offset=2", "--bg_color=#ffffff"],
+            document("display:inline")))
+        shadowed = self.load(self.run_extension(
+            "sticker_trace.py",
+            ["--id=composition", "--cut=true", "--cut_offset=1",
+             "--bg=true", "--bg_offset=2", "--bg_color=#ffffff"],
+            document("display:inline;filter:url(#blur)")))
+        plain_box = self.bbox(self.cut_paths(plain)[0])
+        shadow_box = self.bbox(self.cut_paths(shadowed)[0])
+        for got, expected in zip(shadow_box, plain_box):
+            self.assertAlmostEqual(got, expected, delta=1.0)
+        background = [el for el in shadowed.xpath(".//svg:path")
+                      if "fill:#ffffff" in (el.get("style") or "")][0]
+        self.assertIn("filter:none", background.get("style"))
+        self.assertIn("filter:none", self.cut_paths(shadowed)[0].get("style"))
+
+    @unittest.skipUnless(shutil.which("inkscape")
+                         or shutil.which("rsvg-convert"),
+                         "needs inkscape or rsvg-convert")
     def test_trace_sees_text_inside_tspans(self):
         # the text sits far below the square; if its tspan were hidden the
         # outline would stop at the square
