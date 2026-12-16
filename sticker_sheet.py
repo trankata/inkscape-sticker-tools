@@ -160,26 +160,46 @@ def _boxes_match(a, b, share=0.85):
 
 
 def drop_stale_contours(units):
-    """Delete contour-only units that repeat a real sticker beside them.
+    """Tidy up contour-only units that sit on a real sticker.
 
-    An old cutting contour left from an earlier trace becomes a sticker kind of
-    its own.  When such a contour sits on a sticker that has artwork, it is a
-    leftover and is removed; a contour standing on its own is kept.
+    A cutting contour that ended up in a marker group of its own (an old trace,
+    a different marker) becomes a sticker kind without artwork.  If the sticker
+    it lies on already has a contour of its own, the extra one is removed; if
+    not, the contour is simply returned to that sticker so it is repeated with
+    it.  A contour standing alone is left untouched.
+
+    Returns ``(units, removed, merged)``.
     """
-    real = [box for elements, box in units if _unit_has_artwork(elements)]
-    kept = []
-    removed = []
-    for elements, box in units:
-        if _unit_has_artwork(elements) or not any(
-                _boxes_match(box, other) for other in real):
-            kept.append((elements, box))
+    real = [index for index, (elements, _box) in enumerate(units)
+            if _unit_has_artwork(elements)]
+    has_cut = {index: any(_in_cut_layer(el) for el in units[index][0])
+               for index in real}
+    removed = 0
+    merged = 0
+    dropped = set()
+    for index, (elements, box) in enumerate(units):
+        if index in real:
             continue
-        for element in elements:
-            parent = element.getparent()
-            if parent is not None:
-                parent.remove(element)
-        removed.append(elements)
-    return kept, removed
+        match = next((other for other in real
+                      if _boxes_match(box, units[other][1])), None)
+        if match is None:
+            continue
+        if has_cut[match]:
+            for element in elements:
+                parent = element.getparent()
+                if parent is not None:
+                    parent.remove(element)
+            removed += 1
+        else:
+            members, other_box = units[match]
+            units[match] = (members + elements,
+                            (min(other_box[0], box[0]), min(other_box[1], box[1]),
+                             max(other_box[2], box[2]), max(other_box[3], box[3])))
+            has_cut[match] = True
+            merged += 1
+        dropped.add(index)
+    kept = [unit for index, unit in enumerate(units) if index not in dropped]
+    return kept, removed, merged
 
 
 def sticker_units(sources, document_path):
@@ -501,12 +521,17 @@ class StickerSheet(inkex.EffectExtension):
         if not units:
             raise inkex.AbortExtension("The selection has no visible size")
 
-        units, stale = drop_stale_contours(units)
-        if stale:
+        units, removed_contours, merged_contours = drop_stale_contours(units)
+        if removed_contours:
             inkex.errormsg(
                 "Removed %d old cutting contour(s) that had no artwork of "
                 "their own but sat on a sticker (leftovers of an earlier "
-                "trace)." % len(stale))
+                "trace)." % removed_contours)
+        if merged_contours:
+            inkex.errormsg(
+                "Returned %d cutting contour(s) to the sticker they lie on "
+                "(they had a different marker) so they repeat with it."
+                % merged_contours)
         kinds = len(units)
         bare = [unit for unit in units
                 if all(_in_cut_layer(el) for el in unit[0])]
