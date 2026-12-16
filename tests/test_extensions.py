@@ -798,6 +798,36 @@ class ExtensionCase(unittest.TestCase):
         sources, _ = sticker_sheet.document_sources(root)
         self.assertEqual([el.get("id") for el in sources], ["t1", "img1"])
 
+    def test_sheet_files_are_copied_not_reparsed(self):
+        # a picture embedded in the document can make it tens of megabytes;
+        # a re-parse would hit libxml2's limit, so pages must be deep copies
+        from unittest import mock
+        svg = svg_document(
+            '<sodipodi:namedview id="nv" xmlns:sodipodi='
+            '"http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd">'
+            '<inkscape:page x="0" y="0" width="210" height="297"/>'
+            '<inkscape:page x="210" y="0" width="210" height="297"/>'
+            '</sodipodi:namedview>'
+            '<g inkscape:groupmode="layer" inkscape:label="Art">'
+            '<image id="img1" x="20" y="30" width="40" height="40" '
+            'xlink:href="blob.png"/>'
+            '<image id="img2" x="260" y="30" width="40" height="40" '
+            'xlink:href="blob.png"/></g>'
+            '<g inkscape:groupmode="layer" inkscape:label="Cut">'
+            '<path id="cut1" d="M 20,30 L 60,30 L 60,70 L 20,70 Z" '
+            'style="fill:none;stroke:#ff0000"/>'
+            '<path id="cut2" d="M 260,30 L 300,30 L 300,70 L 260,70 Z" '
+            'style="fill:none;stroke:#ff0000"/></g>'
+        )
+        root = inkex.load_svg(io.BytesIO(svg.encode())).getroot()
+        with mock.patch("lxml.etree.fromstring",
+                        side_effect=AssertionError("document re-parsed")):
+            written = sx.write_sheet_files(
+                root, str(self.tmp / "doc.svg"),
+                [(0.0, 0.0, 210.0, 297.0), (210.0, 0.0, 210.0, 297.0)])
+        self.assertEqual(len(written), 2)
+        self.assertTrue(written[0].exists() and written[1].exists())
+
     def test_sheet_balances_the_last_page(self):
         out = self.load(
             self.run_extension(

@@ -9,6 +9,7 @@ bounds and bounding boxes that survive nested group transforms.
 from __future__ import annotations
 
 import base64
+import copy
 import io
 import re
 import urllib.parse
@@ -503,8 +504,6 @@ def write_sheet_files(svg, document_path, page_rects):
             except OSError:
                 pass
         return []
-    data = etree.tostring(svg)
-
     order = list(svg.iter())
     boxes = []
     for element in order:
@@ -524,7 +523,9 @@ def write_sheet_files(svg, document_path, page_rects):
     page_tag = sorted(page_tags)[0] if page_tags else f"{{{_INKSCAPE_NS}}}page"
     namedview_tag = f"{{{_SODIPODI_NS}}}namedview"
     for index, (page_x, page_y, page_w, page_h) in enumerate(page_rects):
-        root = etree.fromstring(data)
+        # a deep copy, never a re-parse: a page-embedded picture can turn the
+        # document into tens of megabytes and libxml2 refuses such input
+        root = copy.deepcopy(svg)
         target = list(root.iter())
         for position, element in enumerate(target):
             box = boxes[position] if position < len(boxes) else None

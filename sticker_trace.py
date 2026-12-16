@@ -10,6 +10,7 @@ pictures can be split into independent stickers.
 from __future__ import annotations
 
 import base64
+import copy
 import io
 import math
 import os
@@ -136,8 +137,7 @@ def _embed_images(root, document_path):
 
 def _render_copy(svg, sources, document_path):
     """A copy of the document showing only the sources, unchanged otherwise."""
-    data = inkex.etree.tostring(svg)
-    root = inkex.load_svg(io.BytesIO(data)).getroot()
+    root = copy.deepcopy(svg)
     required = set()
     for element in sources:
         if element.get("id"):
