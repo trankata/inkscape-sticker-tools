@@ -533,8 +533,11 @@ class StickerTrace(inkex.EffectExtension):
     def _trace_composition(self, sources, document_path, requests, cut_layer,
                            cut_width):
         """One contour around the whole selection, offsets from its silhouette."""
+        # a rendered composition is clean: a low threshold keeps thin details
+        # (a crane's rope, a hairline) complete — the 128 meant for pictures
+        # cuts them into pieces
         rendered = render_selection(self.svg, sources, document_path,
-                                    self.options.threshold)
+                                    min(int(self.options.threshold), 8))
         has_text = any(isinstance(el, inkex.TextElement) or el.xpath(".//svg:text")
                        for el in sources)
         if has_text and rendered.get("renderer") == "rsvg-convert":
