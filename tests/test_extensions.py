@@ -925,6 +925,35 @@ class ExtensionCase(unittest.TestCase):
         self.assertEqual(len(out.xpath(".//svg:image")), 2)
         self.assertEqual(len(self.cut_paths(out)), 2)
 
+    def test_sheet_moves_a_filtered_group_as_a_whole(self):
+        # the drop shadow is rendered over the group's box: copies inside one
+        # group would make that box span the sheet and blur the effect
+        svg = svg_document(
+            '<defs><filter id="f1">'
+            '<feGaussianBlur stdDeviation="1"/></filter></defs>'
+            '<g inkscape:groupmode="layer" inkscape:label="Art">'
+            '<g id="filtered" style="filter:url(#f1)" data-sticker="s1">'
+            '<image id="img1" x="20" y="30" width="40" height="40" '
+            'xlink:href="blob.png"/></g></g>'
+            '<g inkscape:groupmode="layer" inkscape:label="Cut">'
+            '<path id="cut1" data-sticker="s1" '
+            'd="M 20,30 L 60,30 L 60,70 L 20,70 Z" '
+            'style="fill:none;stroke:#ff0000"/></g>'
+        )
+        out = self.load(
+            self.run_extension(
+                "sticker_sheet.py",
+                ["--all_objects=true", "--copies=2", "--gap_x=4",
+                 "--gap_y=4", "--margin=10"],
+                svg,
+            )
+        )
+        filtered = [g for g in out.xpath(".//svg:g")
+                    if "filter:url(#f1)" in (g.get("style") or "")]
+        self.assertEqual(len(filtered), 2)
+        self.assertEqual(len(out.xpath(".//svg:image")), 2)
+        self.assertEqual(len(self.cut_paths(out)), 2)
+
     def test_sheet_balances_the_last_page(self):
         out = self.load(
             self.run_extension(

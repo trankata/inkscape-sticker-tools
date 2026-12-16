@@ -149,18 +149,40 @@ def _overlap(a, b):
     return a[2] > b[0] and a[0] < b[2] and a[3] > b[1] and a[1] < b[3]
 
 
-def _clipped_group(element):
-    """The nearest group whose clip path or mask would break if only the
-    leaf moved (the clip lives in the group's own coordinate space)."""
+def _group_effect(node):
+    """True when a group carries an effect that belongs to the group as a whole.
+
+    A clip path or mask lives in the group's own coordinate space.  A filter
+    (Drop Shadow) is rendered over the group's bounding box: leave the copies
+    in one filtered group and that box grows with the whole sheet, so Inkscape
+    renders the effect at a low resolution.
+    """
+    if not isinstance(node, Group):
+        return False
+    style = node.get("style") or ""
+    if (node.get("clip-path") or node.get("mask")
+            or "clip-path:" in style or "mask:" in style):
+        return True
+    if node.get("filter"):
+        return True
+    for part in style.split(";"):
+        part = part.strip()
+        if part.startswith("filter:"):
+            value = part[7:].strip()
+            if value and value != "none":
+                return True
+    return False
+
+
+def _effect_group(element):
+    """Outermost ancestor group whose effect must move with its content."""
+    best = None
     node = element.getparent()
     while node is not None and node.tag_name != "svg":
-        if isinstance(node, (Group, Layer)):
-            style = node.get("style") or ""
-            if (node.get("clip-path") or node.get("mask")
-                    or "clip-path:" in style or "mask:" in style):
-                return node
+        if _group_effect(node):
+            best = node
         node = node.getparent()
-    return None
+    return best
 
 
 def _collapse_clipped(elements):
@@ -172,7 +194,7 @@ def _collapse_clipped(elements):
     result = []
     seen = set()
     for element in elements:
-        group = _clipped_group(element)
+        group = _effect_group(element)
         if group is not None:
             markers = {node.get(STICKER_ATTR)
                        for node in group.iterdescendants()
