@@ -135,37 +135,6 @@ def _embed_images(root, document_path):
         element.attrib.pop(sx.SODIPODI_ABSREF, None)
 
 
-def strip_filters(sources):
-    """Drop shadow/filter effects from the art and its groups.
-
-    The outline is traced without filters, so a shadow left on the artwork
-    would print outside the cut line — and, with a printed background under it,
-    as a grey patch on the border.  Returns how many elements were changed.
-    """
-    seen = set()
-    changed_count = 0
-    for element in sources:
-        node = element
-        while node is not None and node.tag_name != "svg":
-            if id(node) in seen:
-                break
-            seen.add(id(node))
-            changed = False
-            if node.get("filter"):
-                node.attrib.pop("filter")
-                changed = True
-            style = node.get("style") or ""
-            if "filter:" in style:
-                node.set("style", ";".join(
-                    part for part in style.split(";")
-                    if part and not part.strip().startswith("filter")))
-                changed = True
-            if changed:
-                changed_count += 1
-            node = node.getparent()
-    return changed_count
-
-
 def _render_copy(svg, sources, document_path):
     """A copy of the document showing only the sources, unchanged otherwise."""
     root = copy.deepcopy(svg)
@@ -472,7 +441,6 @@ class StickerTrace(inkex.EffectExtension):
             )
         images = [element for element in sources
                   if isinstance(element, inkex.Image)]
-        strip_filters(sources)
         if len(images) != len(sources):
             # vectors, pictures and text together: one sticker around them all
             cut_enabled = bool(self.options.cut)
