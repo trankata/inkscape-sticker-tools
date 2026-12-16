@@ -518,6 +518,8 @@ class StickerTrace(inkex.EffectExtension):
                 if path is None:
                     continue
                 element = PathElement()
+                element.set("id", self.svg.get_unique_id(
+                    "cut" if kind == "cut" else "background"))
                 element.set(STICKER_ATTR, marker)
                 if kind == "cut":
                     element.set("d", str(path.transform(cut_into)))
@@ -589,6 +591,8 @@ class StickerTrace(inkex.EffectExtension):
             if path is None:
                 continue
             element = PathElement()
+            element.set("id", self.svg.get_unique_id(
+                "cut" if kind == "cut" else "background"))
             element.set(STICKER_ATTR, marker)
             if kind == "cut":
                 element.set("d", str(path.transform(cut_into)))

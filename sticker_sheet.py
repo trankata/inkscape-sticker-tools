@@ -44,18 +44,30 @@ def _inside_mark_layer(element, mark):
 def sheet_sources(svg):
     """Selection flattened to drawable objects, without the Mark layer.
 
-    Returns ``(sources, skipped_in_mark)``.
+    Layers and groups are opened up (the sticker marker lives on the leaves,
+    not on the group, so a selected group has to arrive as its parts).  Text is
+    a leaf even though it holds tspans.  Returns ``(sources, skipped_in_mark)``.
     """
     mark = sx.find_layer(svg, "Mark")
     sources = []
     skipped = []
+    seen = set()
+
+    def walk(element):
+        if id(element) in seen:
+            return
+        seen.add(id(element))
+        if isinstance(element, (Layer, Group)):
+            for child in element:
+                walk(child)
+            return
+        if mark is not None and _inside_mark_layer(element, mark):
+            skipped.append((element, "inside the Mark layer"))
+        else:
+            sources.append(element)
+
     for element in svg.selection.values():
-        candidates = list(element) if isinstance(element, Layer) else [element]
-        for candidate in candidates:
-            if mark is not None and _inside_mark_layer(candidate, mark):
-                skipped.append((candidate, "inside the Mark layer"))
-            else:
-                sources.append(candidate)
+        walk(element)
     return sources, skipped
 
 
@@ -138,12 +150,17 @@ def _overlap(a, b):
 
 
 def _unit_has_artwork(elements):
-    """True when a unit holds more than cutting contours."""
+    """True when a unit holds more than cutting contours (groups included)."""
     for element in elements:
         if _in_cut_layer(element):
             continue
         if isinstance(element, (Image, TextElement, ShapeElement)):
             return True
+        for node in element.iterdescendants():
+            if (_in_cut_layer(node) or node.tag_name == "tspan"):
+                continue
+            if isinstance(node, (Image, TextElement, ShapeElement)):
+                return True
     return False
 
 

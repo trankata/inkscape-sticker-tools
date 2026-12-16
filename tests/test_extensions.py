@@ -874,6 +874,30 @@ class ExtensionCase(unittest.TestCase):
         self.assertEqual(len(out.xpath(".//svg:image")), 2)
         self.assertEqual(len(self.cut_paths(out)), 2)
 
+    def test_sheet_expands_selected_groups(self):
+        # the selection hands over groups, not their parts: the sticker must
+        # still be one unit (the marker is on the leaves)
+        svg = svg_document(
+            '<g inkscape:groupmode="layer" inkscape:label="Art">'
+            '<g id="g1">'
+            '<image id="img1" x="20" y="30" width="40" height="40" '
+            'xlink:href="blob.png"/></g></g>'
+            '<g inkscape:groupmode="layer" inkscape:label="Cut">'
+            '<g id="g2">'
+            '<path id="cut1" d="M 20,30 L 60,30 L 60,70 L 20,70 Z" '
+            'style="fill:none;stroke:#ff0000"/></g></g>'
+        )
+        out = self.load(
+            self.run_extension(
+                "sticker_sheet.py",
+                ["--id=g1", "--id=g2", "--copies=2", "--gap_x=4",
+                 "--gap_y=4", "--margin=10"],
+                svg,
+            )
+        )
+        self.assertEqual(len(out.xpath(".//svg:image")), 2)
+        self.assertEqual(len(self.cut_paths(out)), 2)
+
     def test_sheet_balances_the_last_page(self):
         out = self.load(
             self.run_extension(
