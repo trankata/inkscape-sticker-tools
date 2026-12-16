@@ -49,14 +49,8 @@ def _mark(occupied, mask, x, y, cells):
 
 
 def prepare_masks(masks, angles, cols, rows, gap_cells):
-    """Work out every rotated silhouette once.
-
-    Returns, for every mask, a list of
-    ``(angle, rotated, grown, fft, height, width)``; the FFT of the flipped
-    silhouette is sized for the whole page so that all angles of one sticker
-    share a single transform of the occupied page.
-    """
-    prepared = []
+    """Work out every rotated silhouette once (and the FFT of its flip)."""
+    raw = []
     for mask in masks:
         entries = []
         for angle in angles:
@@ -68,8 +62,54 @@ def prepare_masks(masks, angles, cols, rows, gap_cells):
                 continue
             grown = _grow(rotated, gap_cells)
             entries.append((angle, rotated, grown, height, width))
-        prepared.append(entries)
+        raw.append(entries)
+    tallest = max((max((entry[3] for entry in entries), default=0)
+                   for entries in raw), default=0)
+    widest = max((max((entry[4] for entry in entries), default=0)
+                  for entries in raw), default=0)
+    shape = (rows + tallest - 1, cols + widest - 1)
+    prepared = []
+    for entries in raw:
+        prepared.append([
+            entry + (np.fft.rfft2(entry[1][::-1, ::-1].astype(np.float32),
+                                  s=shape), shape)
+            for entry in entries])
     return prepared
+
+
+_PARALLEL = {}
+
+
+def _run_order(order):
+    masks, prepared, cell, avail_w, avail_h, gap, angles = _PARALLEL
+    return nest_pages([masks[index] for index in order], cell, avail_w,
+                      avail_h, gap, angles,
+                      prepared=[prepared[index] for index in order])
+
+
+def run_orders(masks, prepared, cell, avail_w, avail_h, gap, angles, orders,
+               workers=1):
+    """Run the placement orders, in parallel when it helps."""
+    if workers <= 1 or len(orders) <= 1:
+        return [_run_order_with(masks, prepared, cell, avail_w, avail_h, gap,
+                                angles, order) for order in orders]
+    global _PARALLEL
+    _PARALLEL = (masks, prepared, cell, avail_w, avail_h, gap, angles)
+    import multiprocessing
+    try:
+        context = multiprocessing.get_context("fork")
+    except ValueError:
+        return [_run_order_with(masks, prepared, cell, avail_w, avail_h, gap,
+                                angles, order) for order in orders]
+    with context.Pool(processes=min(workers, len(orders))) as pool:
+        return pool.map(_run_order, orders)
+
+
+def _run_order_with(masks, prepared, cell, avail_w, avail_h, gap, angles,
+                    order):
+    return nest_pages([masks[index] for index in order], cell, avail_w,
+                      avail_h, gap, angles,
+                      prepared=[prepared[index] for index in order])
 
 
 def nest_pages(masks, cell, avail_w, avail_h, gap, angles, prepared=None,
@@ -92,21 +132,6 @@ def nest_pages(masks, cell, avail_w, avail_h, gap, angles, prepared=None,
     gap_cells = max(0, int(round(float(gap) / cell)))
     if prepared is None:
         prepared = prepare_masks(masks, angles, cols, rows, gap_cells)
-    # one FFT shape for every silhouette of this page
-    tallest = max((max((entry[3] for entry in entries), default=0)
-                   for entries in prepared), default=0)
-    widest = max((max((entry[4] for entry in entries), default=0)
-                  for entries in prepared), default=0)
-    shape = (rows + tallest - 1, cols + widest - 1)
-
-    kernels = {}
-    for entries in prepared:
-        for entry in entries:
-            angle, rotated, grown, height, width = entry
-            key = id(rotated)
-            if key not in kernels:
-                kernels[key] = np.fft.rfft2(
-                    rotated[::-1, ::-1].astype(np.float32), s=shape)
 
     remaining = list(range(len(masks)))
     pages = []
@@ -124,15 +149,14 @@ def nest_pages(masks, cell, avail_w, avail_h, gap, angles, prepared=None,
             occupied_fft = None
             best = None
             for entry in entries:
-                angle, rotated, grown, height, width = entry
+                angle, rotated, grown, height, width, kernel_fft, shape = entry
                 if (height > rows or width > cols
                         or (grown.shape[0] > rows and gap_cells == 0)):
                     continue
                 if occupied_fft is None:
-                    occupied_fft = np.fft.rfft2(occupied.astype(np.float32),
-                                                s=shape)
-                overlap = np.fft.irfft2(
-                    occupied_fft * kernels[id(rotated)], s=shape)
+                    occupied_fft = np.fft.rfft2(
+                        occupied.astype(np.float32), s=shape)
+                overlap = np.fft.irfft2(occupied_fft * kernel_fft, s=shape)
                 # the flipped kernel makes this a correlation: its valid part
                 # starts one less than the kernel's size
                 free = overlap[height - 1:rows, width - 1:cols] < 0.5
@@ -146,7 +170,7 @@ def nest_pages(masks, cell, avail_w, avail_h, gap, angles, prepared=None,
             if best is None:
                 deferred.append(index)
                 continue
-            _, x, y, angle, rotated, grown = best
+            _, x, y, angle, rotated, grown = best[:6]
             _mark(occupied, rotated, x, y, gap_cells)
             placed.append((index, x * cell, y * cell, angle,
                            rotated.shape[1] * cell, rotated.shape[0] * cell))

@@ -292,6 +292,19 @@ class NestTests(unittest.TestCase):
                                      (0,))
         self.assertEqual([len(page) for page in pages], [1, 1, 1])
 
+    def test_parallel_orders_match_the_serial_ones(self):
+        masks = [np.ones((2, 2), dtype=bool), np.ones((3, 2), dtype=bool)]
+        angles = (0, 90)
+        prepared = core_nest.prepare_masks(masks, angles, 8, 8, 1)
+        orders = [[0, 1], [1, 0]]
+        serial = [core_nest.nest_pages([masks[i] for i in order], 1.0, 8.0,
+                                       8.0, 1.0, angles,
+                                       prepared=[prepared[i] for i in order])
+                  for order in orders]
+        parallel = core_nest.run_orders(masks, prepared, 1.0, 8.0, 8.0, 1.0,
+                                        angles, orders, workers=2)
+        self.assertEqual(serial, parallel)
+
     def test_mask_turns_the_svg_way(self):
         mask = np.zeros((60, 60), dtype=bool)
         mask[5:25, 5:35] = True          # a block in the top left

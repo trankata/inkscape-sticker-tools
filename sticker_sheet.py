@@ -12,6 +12,7 @@ SkyCut extension can cut one sheet at a time.
 from __future__ import annotations
 
 import math
+import os
 import random
 import sys
 import time
@@ -530,53 +531,59 @@ class StickerSheet(inkex.EffectExtension):
             cell_prepared = [kind_prepared[cell % kinds] for cell in range(total)]
 
             def nested_best(masks_in, prepared_in, needed, attempts):
-                """Try placement orders; stop once ``needed`` pages is met."""
+                """Try placement orders (in parallel); stop once fewest pages."""
                 rng = random.Random(1234)
-                deadline = None
+                count = len(masks_in)
+                orders = [list(range(count))]
+                for _ in range(attempts - 1):
+                    order = list(range(count))
+                    rng.shuffle(order)
+                    orders.append(order)
+                workers = os.cpu_count() or 1
                 best_layout = None
                 best_score = None
                 stale = 0
-                count = len(masks_in)
-                for trial in range(attempts):
-                    order = list(range(count))
-                    if trial:
-                        rng.shuffle(order)
-                    try:
-                        trial_layout = sticker_nest.nest_pages(
-                            [masks_in[index] for index in order],
-                            cell_size, area_w, area_h, gap, angles,
-                            prepared=[prepared_in[index] for index in order],
-                            deadline=deadline)
-                    except ValueError as exc:
-                        raise inkex.AbortExtension(str(exc))
-                    if trial_layout is None:
-                        break            # ran out of time: keep the best so far
-                    score = (len(trial_layout),
-                             max(len(page) for page in trial_layout))
-                    if best_score is None or score < best_score:
-                        best_score = score
-                        best_layout = [
-                            [(order[entry[0]],) + tuple(entry[1:])
-                             for entry in page] for page in trial_layout]
-                        stale = 0
-                    else:
-                        stale += 1
-                    if best_score[0] <= needed or stale >= 12:
-                        break
+                for start in range(0, len(orders), workers):
+                    batch = orders[start:start + workers]
+                    layouts = sticker_nest.run_orders(
+                        masks_in, prepared_in, cell_size, area_w, area_h, gap,
+                        angles, batch, workers=workers)
+                    for order, trial_layout in zip(batch, layouts):
+                        score = (len(trial_layout),
+                                 max(len(page) for page in trial_layout))
+                        if best_score is None or score < best_score:
+                            best_score = score
+                            best_layout = [
+                                [(order[entry[0]],) + tuple(entry[1:])
+                                 for entry in page] for page in trial_layout]
+                            stale = 0
+                        else:
+                            stale += 1
+                        if best_score[0] <= needed or stale >= 12:
+                            return best_layout
                 return best_layout
 
             attempts = 60 if total <= 30 else (16 if total <= 60 else 6)
             if copies > 1:
                 # a page with one of each kind can simply be repeated per copy
-                single = nested_best(kind_masks, kind_prepared, 1, attempts)
-                if len(single) == 1:
+                kinds_area = (sum(float(mask.sum()) for mask in kind_masks)
+                              * cell_size * cell_size)
+                single = None
+                if kinds_area <= area_w * area_h:
+                    single = nested_best(kind_masks, kind_prepared, 1,
+                                         attempts)
+                if single is not None and len(single) == 1:
                     layout = []
                     for copy in range(copies):
                         layout.append([
                             (entry[0] + copy * kinds,) + tuple(entry[1:])
                             for entry in single[0]])
                 else:
-                    layout = nested_best(cell_masks, cell_prepared, 1, attempts)
+                    needed = max(1, int(math.ceil(
+                        sum(float(mask.sum()) for mask in cell_masks)
+                        * cell_size * cell_size / (area_w * area_h))))
+                    layout = nested_best(cell_masks, cell_prepared, needed,
+                                         attempts)
             else:
                 needed = max(1, int(math.ceil(
                     sum(float(mask.sum()) for mask in cell_masks)
