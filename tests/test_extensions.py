@@ -685,6 +685,41 @@ class ExtensionCase(unittest.TestCase):
     @unittest.skipUnless(shutil.which("inkscape")
                          or shutil.which("rsvg-convert"),
                          "needs inkscape or rsvg-convert")
+    def test_trace_clips_shadows_to_the_artwork(self):
+        svg = svg_document(
+            '<defs><filter id="f1">'
+            '<feGaussianBlur stdDeviation="3"/></filter></defs>'
+            '<g inkscape:groupmode="layer" inkscape:label="Print">'
+            '<g id="composition" style="filter:url(#f1)">'
+            '<rect id="r1" x="40" y="40" width="80" height="60" '
+            'style="fill:#3366cc"/></g></g>'
+        )
+        out = self.load(
+            self.run_extension(
+                "sticker_trace.py",
+                ["--id=composition", "--cut=true", "--cut_offset=1",
+                 "--bg=true", "--bg_offset=2", "--bg_color=#ffffff"],
+                svg,
+            )
+        )
+        filtered = [g for g in out.xpath(".//svg:g")
+                    if "filter:url(#f1)" in (g.get("style") or "")]
+        self.assertEqual(len(filtered), 1)
+        self.assertTrue(filtered[0].get("clip-path"),
+                        "the shadow was not clipped to the artwork")
+        backgrounds = [el for el in out.xpath(".//svg:path")
+                       if "fill:#ffffff"
+                       in (el.get("style") or "").replace(" ", "")]
+        self.assertEqual(len(backgrounds), 1)
+        node = backgrounds[0].getparent()
+        while node is not None:
+            self.assertNotIn("filter:url(#f1)", node.get("style") or "",
+                             "the background sits inside the shadowed group")
+            node = node.getparent()
+
+    @unittest.skipUnless(shutil.which("inkscape")
+                         or shutil.which("rsvg-convert"),
+                         "needs inkscape or rsvg-convert")
     def test_trace_sees_text_inside_tspans(self):
         # the text sits far below the square; if its tspan were hidden the
         # outline would stop at the square

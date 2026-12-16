@@ -22,7 +22,7 @@ from pathlib import Path as FilePath
 
 import inkex
 import numpy as np
-from inkex import Path, PathElement, Transform
+from inkex import ClipPath, Path, PathElement, Transform
 from PIL import Image
 
 HERE = FilePath(__file__).resolve().parent
@@ -569,6 +569,22 @@ class StickerTrace(inkex.EffectExtension):
             return path.transform(Transform(
                 translate=(rendered["x0"], rendered["y0"])))
 
+        # the artwork's own silhouette (no offset): a filter's shadow belongs
+        # on the artwork, so it is clipped to this and cannot reach the border
+        silhouette_mask = core.offset_masks(mask, [0.0])[0]
+
+        def has_filter(element):
+            style = element.get("style") or ""
+            if element.get("filter"):
+                return True
+            for part in style.split(";"):
+                part = part.strip()
+                if part.startswith("filter:"):
+                    value = part[7:].strip()
+                    if value and value != "none":
+                        return True
+            return False
+
         # one distance transform serves every offset
         grown_masks = core.offset_masks(
             mask, [offset * per_mm for _kind, offset, _color in requests])
@@ -576,15 +592,64 @@ class StickerTrace(inkex.EffectExtension):
         marker = self.svg.get_unique_id("sticker")
         for element in sources:
             element.set(STICKER_ATTR, marker)
+
+        # Drop shadows belong on the artwork: clip every filtered element to
+        # the artwork's own silhouette so the shadow cannot reach the border.
+        silhouette = contour(*silhouette_mask)
+        if silhouette is not None:
+            filtered = []
+            seen_filter = set()
+            for element in sources:
+                node = element
+                while node is not None and node.tag_name != "svg":
+                    if id(node) not in seen_filter and has_filter(node):
+                        seen_filter.add(id(node))
+                        filtered.append(node)
+                    node = node.getparent()
+            defs = self.svg.xpath(".//svg:defs")
+            defs = defs[0] if defs else None
+            if defs is None:
+                defs = inkex.Defs()
+                self.svg.insert(0, defs)
+            clips = {}
+            for element in filtered:
+                # the clip lives in the element's own user space, the same one
+                # its path data is written in (its transforms apply to both)
+                try:
+                    inverse = sx.invert(element.composed_transform())
+                except ValueError:
+                    continue
+                key = (round(inverse.a, 6), round(inverse.b, 6),
+                       round(inverse.c, 6), round(inverse.d, 6),
+                       round(inverse.e, 4), round(inverse.f, 4))
+                if key not in clips:
+                    clip = ClipPath()
+                    clip.set("id", self.svg.get_unique_id("artclip"))
+                    clip.set("clipPathUnits", "userSpaceOnUse")
+                    piece = PathElement()
+                    piece.set("d", str(silhouette.transform(inverse)))
+                    clip.append(piece)
+                    defs.append(clip)
+                    clips[key] = clip.get("id")
+                element.set("clip-path", f"url(#{clips[key]})")
+
         first = min(sources, key=lambda element: (
             element.getparent().index(element)
             if element.getparent() is not None else 0))
         parent = first.getparent()
         if parent is None:
             parent = self.svg
-        into = _into(parent)
+        # the background goes outside any filtered group: it must not be
+        # clipped by the artwork's clip nor inherit its shadow
+        bg_parent, bg_before = parent, first
+        node = parent
+        while node is not None and node.tag_name != "svg":
+            if has_filter(node) and node.getparent() is not None:
+                bg_parent, bg_before = node.getparent(), node
+            node = node.getparent()
+        into = _into(bg_parent)
         cut_into = _into(cut_layer) if cut_layer is not None else Transform()
-        position = parent.index(first)
+        position = bg_parent.index(bg_before)
         for (kind, offset, color), (grown, origin_x, origin_y) in zip(
                 requests, grown_masks):
             path = contour(grown, origin_x, origin_y)
@@ -600,11 +665,11 @@ class StickerTrace(inkex.EffectExtension):
                     "style", CUT_STYLE.format(color=CUT_COLOR, width=cut_width)
                 )
                 cut_layer.append(element)
-            else:
-                element.set("d", str(path.transform(into)))
-                element.set("style", _style(color))
-                parent.insert(position, element)
-                position += 1
+                continue
+            element.set("d", str(path.transform(into)))
+            element.set("style", _style(color))
+            bg_parent.insert(position, element)
+            position += 1
 
     def _place_pieces(self, image, document_path, offsets, requests, cut_layer,
                       cut_width):
