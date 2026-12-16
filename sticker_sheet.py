@@ -137,6 +137,51 @@ def _overlap(a, b):
     return a[2] > b[0] and a[0] < b[2] and a[3] > b[1] and a[1] < b[3]
 
 
+def _unit_has_artwork(elements):
+    """True when a unit holds more than cutting contours."""
+    for element in elements:
+        if _in_cut_layer(element):
+            continue
+        if isinstance(element, (Image, TextElement, ShapeElement)):
+            return True
+    return False
+
+
+def _boxes_match(a, b, share=0.85):
+    """Two boxes that describe practically the same sticker."""
+    width = min(a[2], b[2]) - max(a[0], b[0])
+    height = min(a[3], b[3]) - max(a[1], b[1])
+    if width <= 0 or height <= 0:
+        return False
+    overlap = width * height
+    smaller = min((a[2] - a[0]) * (a[3] - a[1]),
+                  (b[2] - b[0]) * (b[3] - b[1]))
+    return smaller > 0 and overlap / smaller >= share
+
+
+def drop_stale_contours(units):
+    """Delete contour-only units that repeat a real sticker beside them.
+
+    An old cutting contour left from an earlier trace becomes a sticker kind of
+    its own.  When such a contour sits on a sticker that has artwork, it is a
+    leftover and is removed; a contour standing on its own is kept.
+    """
+    real = [box for elements, box in units if _unit_has_artwork(elements)]
+    kept = []
+    removed = []
+    for elements, box in units:
+        if _unit_has_artwork(elements) or not any(
+                _boxes_match(box, other) for other in real):
+            kept.append((elements, box))
+            continue
+        for element in elements:
+            parent = element.getparent()
+            if parent is not None:
+                parent.remove(element)
+        removed.append(elements)
+    return kept, removed
+
+
 def sticker_units(sources, document_path):
     """Group the selection into stickers.
 
@@ -456,6 +501,12 @@ class StickerSheet(inkex.EffectExtension):
         if not units:
             raise inkex.AbortExtension("The selection has no visible size")
 
+        units, stale = drop_stale_contours(units)
+        if stale:
+            inkex.errormsg(
+                "Removed %d old cutting contour(s) that had no artwork of "
+                "their own but sat on a sticker (leftovers of an earlier "
+                "trace)." % len(stale))
         kinds = len(units)
         bare = [unit for unit in units
                 if all(_in_cut_layer(el) for el in unit[0])]
