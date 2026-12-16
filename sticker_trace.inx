@@ -6,6 +6,9 @@
   <param name="help" type="description">Red contour in “Cut” = cutting line; printed background = colour under the art.
 Transparent PNGs are traced by alpha; for JPG / white background the background is
 removed automatically.
+A group of vectors, pictures and text (a whole composition) is rendered and its
+outer silhouette traced, so one cut contour and one printed background surround
+everything together.
 “Split into separate stickers” turns one picture holding several designs into one
 sticker per design, each with its own art, printed background and cut contour.</param>
 

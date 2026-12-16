@@ -12,7 +12,11 @@ from __future__ import annotations
 import base64
 import io
 import math
+import os
+import shutil
+import subprocess
 import sys
+import tempfile
 from pathlib import Path as FilePath
 
 import inkex
@@ -47,6 +51,214 @@ def selected_images(svg):
                 if isinstance(node, inkex.Image)
             )
     return images
+
+
+_DRAWABLES = (inkex.ShapeElement, inkex.Image, inkex.Use, inkex.TextElement)
+_MIMES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+          ".webp": "image/webp", ".gif": "image/gif"}
+
+
+def selected_drawables(svg):
+    """Every drawable in the selection, groups opened up, once each."""
+    result = []
+    seen = set()
+
+    def walk(items):
+        for element in items:
+            if id(element) in seen:
+                continue
+            seen.add(id(element))
+            if isinstance(element, (inkex.Layer, inkex.Group)):
+                walk(list(element))
+            elif isinstance(element, _DRAWABLES):
+                result.append(element)
+
+    walk(list(svg.selection.values()))
+    return result
+
+
+def _inkscape_binary():
+    for name in ("inkscape", "inkscape.exe"):
+        found = shutil.which(name)
+        if found:
+            return found
+    return None
+
+
+def _rsvg_binary():
+    for name in ("rsvg-convert", "rsvg-convert.exe"):
+        found = shutil.which(name)
+        if found:
+            return found
+    return None
+
+
+def _source_bbox(sources, document_path):
+    """Union of the sources' boxes in user units."""
+    boxes = []
+    for element in sources:
+        box = None
+        if isinstance(element, inkex.Image):
+            box = sx.image_visible_box(element, document_path)
+        if box is None:
+            box = sx.element_bbox(element, document_path)
+        if box is not None and box[2] > box[0] and box[3] > box[1]:
+            boxes.append(box)
+    if not boxes:
+        return None
+    return (min(b[0] for b in boxes), min(b[1] for b in boxes),
+            max(b[2] for b in boxes), max(b[3] for b in boxes))
+
+
+def _embed_images(root, document_path):
+    """Inline linked pictures so the render copy needs no other files."""
+    if not document_path:
+        return
+    base = FilePath(document_path).parent
+    for element in root.iterdescendants():
+        if not isinstance(element, inkex.Image):
+            continue
+        href = sx.image_href(element)
+        if not href or href.startswith("data:"):
+            continue
+        target = FilePath(href)
+        if href.startswith("file:"):
+            target = FilePath(href[5:])
+        elif not target.is_absolute():
+            target = (base / href).resolve()
+        if not target.is_file():
+            continue
+        mime = _MIMES.get(target.suffix.lower(), "image/png")
+        payload = base64.b64encode(target.read_bytes()).decode("ascii")
+        element.set(sx.XLINK_HREF, f"data:{mime};base64,{payload}")
+        element.attrib.pop(sx.SODIPODI_ABSREF, None)
+
+
+def _render_copy(svg, sources, document_path):
+    """A copy of the document showing only the sources, unchanged otherwise."""
+    data = inkex.etree.tostring(svg)
+    root = inkex.load_svg(io.BytesIO(data)).getroot()
+    selected = {element.get("id") for element in sources if element.get("id")}
+
+    for element in root.iterdescendants():
+        if isinstance(element, (inkex.Group, inkex.Layer)):
+            continue
+        if not isinstance(element, _DRAWABLES):
+            continue
+        if sx.is_definition(element):
+            continue
+        if element.get("id") in selected:
+            element.attrib.pop("filter", None)
+            style = element.get("style")
+            if style and "filter:" in style:
+                element.set("style", ";".join(
+                    part for part in style.split(";")
+                    if part and not part.strip().startswith("filter")))
+        else:
+            style = element.get("style") or ""
+            element.set("style", style.rstrip(";") + ";display:none")
+
+    _embed_images(root, document_path)
+    return root
+
+
+def _render_picture(render_path, png_path, page, dpi, inkscape):
+    """Render the page with Inkscape itself when possible, else rsvg-convert."""
+    pixel_w = max(1, int(round(page[2] / 25.4 * dpi)))
+    pixel_h = max(1, int(round(page[3] / 25.4 * dpi)))
+    message = ""
+    if inkscape:
+        base = [inkscape, str(render_path), "--export-type=png",
+                f"--export-filename={png_path}", "--export-area-page",
+                f"--export-dpi={dpi}", "--export-background-opacity=0"]
+        env = {key: value for key, value in os.environ.items()
+               if not key.startswith(("INKSCAPE_", "SELF_"))}
+        for extra in ([], [f"--app-id-tag=sticker-trace-{os.getpid()}"]):
+            png_path.unlink(missing_ok=True)
+            result = subprocess.run(base + extra, capture_output=True, text=True,
+                                    env=env)
+            if png_path.exists():
+                return "inkscape"
+            message = ((message + " " if message else "")
+                       + (result.stderr or result.stdout or "").strip())
+    rsvg = _rsvg_binary()
+    if rsvg:
+        png_path.unlink(missing_ok=True)
+        result = subprocess.run(
+            [rsvg, "-w", str(pixel_w), "-h", str(pixel_h),
+             "-o", str(png_path), str(render_path)],
+            capture_output=True, text=True)
+        if png_path.exists():
+            return "rsvg-convert"
+        message = ((message + " " if message else "")
+                   + (result.stderr or result.stdout or "").strip())
+    return message[-400:]
+
+
+def render_selection(svg, sources, document_path, threshold, dpi=300):
+    """Render the selected objects and return their alpha mask in the document.
+
+    ``{"mask": bool array, "x0": ..., "y0": ..., "scale_x": ..., "scale_y": ...}``
+    where each mask pixel covers ``scale_x`` × ``scale_y`` user units starting
+    at ``(x0, y0)``.
+    """
+    inkscape = _inkscape_binary()
+    if inkscape is None and _rsvg_binary() is None:
+        raise inkex.AbortExtension(
+            "Tracing a group of vectors, pictures and text needs Inkscape's "
+            "command line program ('inkscape') or 'rsvg-convert' on the PATH"
+        )
+    box = _source_bbox(sources, document_path)
+    page_index = 0
+    if box is not None:
+        centre_x = (box[0] + box[2]) / 2.0
+        centre_y = (box[1] + box[3]) / 2.0
+        for index in range(len(svg.namedview.get_pages())):
+            page = sx.page_rect(svg, index)
+            if (page[0] <= centre_x <= page[0] + page[2]
+                    and page[1] <= centre_y <= page[1] + page[3]):
+                page_index = index
+                break
+    page = sx.page_rect(svg, page_index)
+
+    render = _render_copy(svg, sources, document_path)
+    temporary = FilePath(tempfile.mkdtemp(prefix="sticker-trace-"))
+    render_path = temporary / "render.svg"
+    png_path = temporary / "render.png"
+    try:
+        render_path.write_bytes(inkex.etree.tostring(render))
+        renderer = _render_picture(render_path, png_path, page, dpi, inkscape)
+        if not png_path.exists():
+            raise inkex.AbortExtension(
+                "Could not render the selection"
+                + (": " + renderer if renderer else
+                   " (install rsvg-convert or check Inkscape)")
+            )
+        with Image.open(png_path) as image:
+            alpha = np.asarray(image.convert("RGBA").getchannel("A"))
+    finally:
+        if not os.environ.get("STICKER_TRACE_KEEP"):
+            shutil.rmtree(temporary, ignore_errors=True)
+        else:
+            inkex.errormsg(f"debug: kept {temporary}")
+
+    solid = alpha >= 1
+    rows = np.flatnonzero(solid.any(axis=1))
+    cols = np.flatnonzero(solid.any(axis=0))
+    if rows.size == 0:
+        raise inkex.AbortExtension("The selection is empty; nothing to trace")
+    top, bottom = int(rows[0]), int(rows[-1]) + 1
+    left, right = int(cols[0]), int(cols[-1]) + 1
+    scale_x = page[2] / alpha.shape[1]
+    scale_y = page[3] / alpha.shape[0]
+    return {
+        "mask": alpha[top:bottom, left:right] >= threshold,
+        "x0": page[0] + left * scale_x,
+        "y0": page[1] + top * scale_y,
+        "scale_x": scale_x,
+        "scale_y": scale_y,
+        "renderer": renderer,
+    }
 
 
 def _context(image, svg, document_path, threshold, tolerance, shadow=0.0):
@@ -200,11 +412,45 @@ class StickerTrace(inkex.EffectExtension):
                           default=inkex.Color(0xFFFFFFFF))
 
     def effect(self):
-        images = selected_images(self.svg)
-        if not images:
+        sources = selected_drawables(self.svg)
+        if not sources:
             raise inkex.AbortExtension(
-                "Select one or more images (PNG/WebP/JPG) to trace"
+                "Select one or more images (PNG/WebP/JPG) to trace, or a group "
+                "of vectors, pictures and text to outline as one sticker"
             )
+        images = [element for element in sources
+                  if isinstance(element, inkex.Image)]
+        if len(images) != len(sources):
+            # vectors, pictures and text together: one sticker around them all
+            cut_enabled = bool(self.options.cut)
+            cut_offset = max(0.0, float(self.options.cut_offset))
+            printed = []
+            if self.options.bg:
+                printed.append((max(0.0, float(self.options.bg_offset)),
+                                self.options.bg_color))
+            if not cut_enabled and not printed:
+                raise inkex.AbortExtension(
+                    "Nothing to draw: enable the cut contour or a printed "
+                    "background"
+                )
+            if cut_enabled and printed and printed[0][0] < cut_offset:
+                inkex.errormsg(
+                    "Warning: the printed background is narrower than the cut "
+                    "contour, so no printed border shows outside the cut line."
+                )
+            if self.options.separate:
+                inkex.errormsg(
+                    "A group of vectors, pictures and text is traced as one "
+                    "sticker; \"Split into separate stickers\" is for images."
+                )
+            requests = [("print", offset, color) for offset, color in printed]
+            if cut_enabled:
+                requests.append(("cut", cut_offset, None))
+            self._trace_composition(
+                sources, sx.document_path(self), requests,
+                sx.cut_layer(self.svg) if cut_enabled else None,
+                sx.uu_per_mm(self.svg) * 0.25)
+            return
 
         cut_enabled = bool(self.options.cut)
         cut_offset = max(0.0, float(self.options.cut_offset))
@@ -258,6 +504,69 @@ class StickerTrace(inkex.EffectExtension):
                 else:
                     element.set("style", _style(color))
                     image.addprevious(element)
+
+    def _trace_composition(self, sources, document_path, requests, cut_layer,
+                           cut_width):
+        """One contour around the whole selection, offsets from its silhouette."""
+        rendered = render_selection(self.svg, sources, document_path,
+                                    self.options.threshold)
+        has_text = any(isinstance(el, inkex.TextElement) or el.xpath(".//svg:text")
+                       for el in sources)
+        if has_text and rendered.get("renderer") == "rsvg-convert":
+            inkex.errormsg(
+                "Warning: the group contains text, but Inkscape's renderer was "
+                "not available, so rsvg-convert drew it — the outline may "
+                "follow a different font."
+            )
+        mask = rendered["mask"]
+        if not mask.any():
+            raise inkex.AbortExtension("The selection is empty; nothing to trace")
+        scale = (rendered["scale_x"] + rendered["scale_y"]) / 2.0 or 1.0
+        per_mm = sx.uu_per_mm(self.svg) / scale
+        mask = core.smooth_mask(mask, max(0.5, 0.15 * per_mm))
+        mask = core.fill_internal_holes(mask)
+
+        def contour(offset_mm):
+            grown, origin_x, origin_y = core.offset_masks(
+                mask, [offset_mm * per_mm])[0]
+            if not grown.any():
+                return None
+            data, potrace_transform = core.trace_mask(grown)
+            path = Path(data)
+            if potrace_transform:
+                path = path.transform(Transform(potrace_transform))
+            path = path.transform(Transform(translate=(origin_x, origin_y)))
+            path = path.transform(Transform(
+                scale=(rendered["scale_x"], rendered["scale_y"])))
+            return path.transform(Transform(
+                translate=(rendered["x0"], rendered["y0"])))
+
+        marker = self.svg.get_unique_id("sticker")
+        for element in sources:
+            element.set(STICKER_ATTR, marker)
+        first = min(sources, key=lambda element: (
+            element.getparent().index(element)
+            if element.getparent() is not None else 0))
+        parent = first.getparent()
+        if parent is None:
+            parent = self.svg
+        position = parent.index(first)
+        for kind, offset, color in requests:
+            path = contour(offset)
+            if path is None:
+                continue
+            element = PathElement()
+            element.set("d", str(path))
+            element.set(STICKER_ATTR, marker)
+            if kind == "cut":
+                element.set(
+                    "style", CUT_STYLE.format(color=CUT_COLOR, width=cut_width)
+                )
+                cut_layer.append(element)
+            else:
+                element.set("style", _style(color))
+                parent.insert(position, element)
+                position += 1
 
     def _place_pieces(self, image, document_path, offsets, requests, cut_layer,
                       cut_width):

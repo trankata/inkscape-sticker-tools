@@ -7,6 +7,7 @@ Skipped when Inkscape's inkex module cannot be imported.
 import io
 import math
 import os
+import shutil
 import sys
 import tempfile
 import unittest
@@ -611,6 +612,52 @@ class ExtensionCase(unittest.TestCase):
         self.assertTrue((folder / "untitled_sheet1.svg").exists(),
                         "per-page file missing for an unsaved document")
         self.assertTrue((folder / "untitled_sheet2.svg").exists())
+
+    @unittest.skipUnless(shutil.which("inkscape")
+                         or shutil.which("rsvg-convert"),
+                         "needs inkscape or rsvg-convert")
+    def test_trace_outlines_a_mixed_group(self):
+        svg = svg_document(
+            '<g inkscape:groupmode="layer" inkscape:label="Print">'
+            '<g id="composition">'
+            '<circle id="ring" cx="60" cy="70" r="30" style="fill:#3366cc"/>'
+            '<image id="img1" x="100" y="40" width="40" height="40" '
+            'xlink:href="blob.png"/></g></g>'
+        )
+        out = self.load(
+            self.run_extension(
+                "sticker_trace.py",
+                ["--id=composition", "--cut=true", "--cut_offset=1",
+                 "--bg=true", "--bg_offset=3", "--bg_color=#ffffff"],
+                svg,
+            )
+        )
+        cuts = self.cut_paths(out)
+        self.assertEqual(len(cuts), 1)
+        cut = self.bbox(cuts[0])
+        ink = self.ink_bbox(100.0, 40.0, 40.0, 40.0)
+        self.assertAlmostEqual(cut[0], min(30.0, ink[0]) - 1.0, delta=1.5)
+        self.assertAlmostEqual(cut[1], min(40.0, ink[1]) - 1.0, delta=1.5)
+        self.assertAlmostEqual(cut[2], max(90.0, ink[2]) + 1.0, delta=1.5)
+        self.assertAlmostEqual(cut[3], max(100.0, ink[3]) + 1.0, delta=1.5)
+        backgrounds = [el for el in out.xpath(".//svg:path")
+                       if "fill:#ffffff"
+                       in (el.get("style") or "").replace(" ", "")]
+        self.assertEqual(len(backgrounds), 1)
+        # the printed background sits under the artwork
+        parent = backgrounds[0].getparent()
+        ring = out.xpath("//*[@id='ring']")[0]
+        self.assertLess(list(parent).index(backgrounds[0]),
+                        list(parent).index(ring))
+        background = self.bbox(backgrounds[0])
+        for got, expected in zip(background,
+                                 (cut[0] - 2.0, cut[1] - 2.0,
+                                  cut[2] + 2.0, cut[3] + 2.0)):
+            self.assertAlmostEqual(got, expected, delta=1.0)
+        markers = {el.get("data-sticker") for el in out.iterdescendants()
+                   if el.get("data-sticker")}
+        self.assertEqual(len(markers), 1)
+        self.assertIsNotNone(cuts[0].get("data-sticker"))
 
     def test_sheet_balances_the_last_page(self):
         out = self.load(

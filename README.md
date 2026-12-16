@@ -55,7 +55,15 @@ Restart Inkscape. Everything lands in
 | Background offset (mm) | How far the printed shape grows past the artwork edge. Keep it wider than the cut offset. |
 | Background colour | Fill of that printed shape — this is how you colour the border. |
 
-So for a 3 mm coloured border: **cut offset 1 mm**, **background offset 4 mm**.
+So for a 3 mm coloured border: **cut offset 1 mm**, **background offset 4 mm**
+(to get the topper look — 2 mm cut, then 1 mm more for the background —
+use cut offset 2 mm and background offset 3 mm).
+
+**A group of mixed objects** (vectors, pictures and text together — a topper)
+is traced as one sticker: the selection is rendered, its outer silhouette
+traced, and the cut contour and the printed background follow the whole
+composition. The artwork is left as it is; the parts and the new outline share
+a sticker marker, so Sticker Sheet treats them as one sticker.
 
 With **Split into separate stickers** every separate shape of the picture is
 cut out: the artwork is cropped to that shape with everything else made
