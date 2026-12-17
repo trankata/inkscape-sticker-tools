@@ -542,16 +542,27 @@ def write_sheet_files(svg, document_path, page_rects):
         # an offset viewBox and the same page written with x="210" — Inkscape
         # then shows an empty page and printing/SkyCut see nothing
         if page_x or page_y:
-            wrapper = etree.Element(f"{{{SVG_NS}}}g")
-            wrapper.set("id", "page-origin")
-            wrapper.set("transform", f"translate({-page_x:g},{-page_y:g})")
+            shift = f"translate({-page_x:g},{-page_y:g})"
+            leftover = []
             for child in list(root):
                 if _local_name(child.tag) in ("namedview", "defs", "metadata",
                                               "title", "desc", "style"):
                     continue
-                root.remove(child)
-                wrapper.append(child)
-            root.append(wrapper)
+                if child.get(f"{{{_INKSCAPE_NS}}}groupmode") == "layer":
+                    # move the layer itself: it stays a layer, not a group
+                    existing = (child.get("transform") or "").strip()
+                    child.set("transform",
+                              f"{shift} {existing}" if existing else shift)
+                else:
+                    leftover.append(child)
+            if leftover:
+                wrapper = etree.Element(f"{{{SVG_NS}}}g")
+                wrapper.set("id", "page-origin")
+                wrapper.set("transform", shift)
+                for child in leftover:
+                    root.remove(child)
+                    wrapper.append(child)
+                root.append(wrapper)
 
         root.set("viewBox", f"0 0 {page_w:g} {page_h:g}")
         namedview = _namedview(root)

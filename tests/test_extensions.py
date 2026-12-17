@@ -1323,6 +1323,13 @@ class ExtensionCase(unittest.TestCase):
             page = root.namedview.get_pages()[0]
             self.assertIn(float(page.get("x")), (0.0,), path.name)
             self.assertIn(float(page.get("y")), (0.0,), path.name)
+            # the layers stay layers: the shift is on them, not on a wrapper
+            self.assertEqual(root.xpath("./svg:g[@id='page-origin']"), [], path.name)
+            labels = [g.get("{http://www.inkscape.org/namespaces/inkscape}label")
+                      for g in root.xpath("./svg:g") if g.get(
+                          "{http://www.inkscape.org/namespaces/inkscape}groupmode")
+                      == "layer"]
+            self.assertIn("Art", labels, path.name)
             # the content is inside the page, not left at the page's old place
             for element in root.xpath(".//svg:image"):
                 left = self.bbox(element)[0]
