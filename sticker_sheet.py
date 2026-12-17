@@ -574,6 +574,7 @@ def _describe(element):
 
 class StickerSheet(inkex.EffectExtension):
     def add_arguments(self, pars):
+        pars.add_argument("--pages", default="options")
         pars.add_argument("--copies", type=int, default=20)
         pars.add_argument("--columns", type=int, default=0)
         pars.add_argument("--gap_x", type=float, default=3.0)

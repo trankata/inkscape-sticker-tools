@@ -3,42 +3,48 @@
   <name>Sticker Sheet</name>
   <id>org.trankata.sticker.sheet</id>
 
-  <param name="help" type="description">Repeats the selected stickers as a grid on the page.
+
+  <param name="pages" type="notebook">
+    <page name="options" gui-text="Options">
+      <param name="copies" type="int" min="1" max="200"
+             gui-text="Copies of each sticker">20</param>
+      <param name="columns" type="int" min="0" max="50"
+             gui-text="Columns (0 = auto)">0</param>
+      <param name="gap_x" type="float" min="0" max="50" precision="1"
+             gui-text="Horizontal gap (mm)">3</param>
+      <param name="gap_y" type="float" min="0" max="50" precision="1"
+             gui-text="Vertical gap (mm)">3</param>
+      <param name="margin" type="float" min="0" max="50" precision="1"
+             gui-text="Page margin (mm)">8</param>
+      <param name="page" type="int" min="1" max="50"
+             gui-text="Put the sheet on page">1</param>
+      <param name="nest" type="bool"
+             gui-text="Nest (turn stickers to any angle)">false</param>
+      <param name="rotate" type="bool"
+             gui-text="Turn stickers 90° when that saves space">true</param>
+      <param name="fill" type="bool"
+             gui-text="Fill every page before starting the next">true</param>
+      <param name="all_objects" type="bool"
+             gui-text="Arrange everything in the document (ignore selection)">false</param>
+      <param name="save_files" type="bool"
+             gui-text="Save one cut-ready SVG per page (in a _sheets folder)">true</param>
+      <param name="page_flow" type="optiongroup" appearance="combo"
+             gui-text="New pages go">
+        <option value="beside">to the right</option>
+        <option value="below">below</option>
+      </param>
+
+    </page>
+    <page name="help" gui-text="Help">
+        <param name="help" type="description">Repeats the selected stickers as a grid on the page.
 Each sticker = its artwork + red Cut contour + printed background; stickers are
 recognised by overlapping bounding boxes, so several kinds can go on one sheet.
 “Copies” is per sticker kind and only what you select is placed, unless
 “Arrange everything in the document” is ticked.
 Choose the page for this sheet; extra pages are added when the copies do not fit,
 and one cut-ready SVG per page is written next to the document.</param>
-
-  <param name="copies" type="int" min="1" max="200"
-         gui-text="Copies of each sticker">20</param>
-  <param name="columns" type="int" min="0" max="50"
-         gui-text="Columns (0 = auto)">0</param>
-  <param name="gap_x" type="float" min="0" max="50" precision="1"
-         gui-text="Horizontal gap (mm)">3</param>
-  <param name="gap_y" type="float" min="0" max="50" precision="1"
-         gui-text="Vertical gap (mm)">3</param>
-  <param name="margin" type="float" min="0" max="50" precision="1"
-         gui-text="Page margin (mm)">8</param>
-  <param name="page" type="int" min="1" max="50"
-         gui-text="Put the sheet on page">1</param>
-  <param name="nest" type="bool"
-         gui-text="Nest (turn stickers to any angle)">false</param>
-  <param name="rotate" type="bool"
-         gui-text="Turn stickers 90° when that saves space">true</param>
-  <param name="fill" type="bool"
-         gui-text="Fill every page before starting the next">true</param>
-  <param name="all_objects" type="bool"
-         gui-text="Arrange everything in the document (ignore selection)">false</param>
-  <param name="save_files" type="bool"
-         gui-text="Save one cut-ready SVG per page (in a _sheets folder)">true</param>
-  <param name="page_flow" type="optiongroup" appearance="combo"
-         gui-text="New pages go">
-    <option value="beside">to the right</option>
-    <option value="below">below</option>
+    </page>
   </param>
-
   <effect>
     <object-type>all</object-type>
     <effects-menu>

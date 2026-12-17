@@ -423,6 +423,7 @@ def _into(parent):
 
 class StickerTrace(inkex.EffectExtension):
     def add_arguments(self, pars):
+        pars.add_argument("--pages", default="options")
         pars.add_argument("--threshold", type=int, default=128)
         pars.add_argument("--tolerance", type=int, default=16)
         pars.add_argument("--shadow", type=int, default=0)

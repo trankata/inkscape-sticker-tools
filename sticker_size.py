@@ -87,6 +87,7 @@ def _art_box(elements, document_path):
 
 class StickerSize(inkex.EffectExtension):
     def add_arguments(self, pars):
+        pars.add_argument("--pages", default="options")
         pars.add_argument("--mode", default="height")
         pars.add_argument("--target", type=float, default=60.0)
         pars.add_argument("--measure", default="auto")

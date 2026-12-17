@@ -3,7 +3,31 @@
   <name>Trace Image (PNG / JPG)</name>
   <id>org.trankata.sticker.trace</id>
 
-  <param name="help" type="description">Contour in “Cut” = cutting line (green when Full cut is on);
+
+  <param name="pages" type="notebook">
+    <page name="options" gui-text="Options">
+      <param name="threshold" type="int" min="1" max="255" gui-text="Alpha threshold">128</param>
+      <param name="tolerance" type="int" min="0" max="100"
+             gui-text="Background tolerance (opaque images)">16</param>
+      <param name="shadow" type="int" min="0" max="100"
+             gui-text="Remove shadow under the artwork (0 = off)">0</param>
+      <param name="separate" type="bool"
+             gui-text="Split into separate stickers">false</param>
+
+      <param name="cut" type="bool" gui-text="Cut contour (red, in Cut layer)">true</param>
+      <param name="cut_offset" type="float" min="0" max="20" precision="2"
+             gui-text="Cut offset (mm)">1</param>
+
+      <param name="full_cut" type="bool"
+             gui-text="Full cut along the printed background (red; the cut becomes green)">false</param>
+      <param name="bg" type="bool" gui-text="Printed background (not cut)">false</param>
+      <param name="bg_offset" type="float" min="0" max="20" precision="2"
+             gui-text="Background offset (mm)">4</param>
+      <param name="bg_color" type="color" gui-text="Background colour">-1</param>
+
+    </page>
+    <page name="help" gui-text="Help">
+        <param name="help" type="description">Contour in “Cut” = cutting line (green when Full cut is on);
 Full cut = red line along the printed background's edge; printed background = colour under the art.
 Transparent PNGs are traced by alpha; for JPG / white background the background is
 removed automatically.
@@ -12,26 +36,8 @@ outer silhouette traced, so one cut contour and one printed background surround
 everything together.
 “Split into separate stickers” turns one picture holding several designs into one
 sticker per design, each with its own art, printed background and cut contour.</param>
-
-  <param name="threshold" type="int" min="1" max="255" gui-text="Alpha threshold">128</param>
-  <param name="tolerance" type="int" min="0" max="100"
-         gui-text="Background tolerance (opaque images)">16</param>
-  <param name="shadow" type="int" min="0" max="100"
-         gui-text="Remove shadow under the artwork (0 = off)">0</param>
-  <param name="separate" type="bool"
-         gui-text="Split into separate stickers">false</param>
-
-  <param name="cut" type="bool" gui-text="Cut contour (red, in Cut layer)">true</param>
-  <param name="cut_offset" type="float" min="0" max="20" precision="2"
-         gui-text="Cut offset (mm)">1</param>
-
-  <param name="full_cut" type="bool"
-         gui-text="Full cut along the printed background (red; the cut becomes green)">false</param>
-  <param name="bg" type="bool" gui-text="Printed background (not cut)">false</param>
-  <param name="bg_offset" type="float" min="0" max="20" precision="2"
-         gui-text="Background offset (mm)">4</param>
-  <param name="bg_color" type="color" gui-text="Background colour">-1</param>
-
+    </page>
+  </param>
   <effect>
     <object-type>all</object-type>
     <effects-menu>
