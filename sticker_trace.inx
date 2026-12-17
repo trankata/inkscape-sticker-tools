@@ -3,7 +3,9 @@
   <name>Trace Image (PNG / JPG)</name>
   <id>org.trankata.sticker.trace</id>
 
-  <param name="help" type="description">Red contour in “Cut” = cutting line; printed background = colour under the art.
+  <param name="help" type="description">Contour in “Cut” = cutting line (green when Full cut is on);
+Full cut = red line along the printed background's edge; printed background = colour under the art;
+Clear removes the contour and background the last trace made.
 Transparent PNGs are traced by alpha; for JPG / white background the background is
 removed automatically.
 A group of vectors, pictures and text (a whole composition) is rendered and its
