@@ -12,6 +12,8 @@ everything together.
 “Split into separate stickers” turns one picture holding several designs into one
 sticker per design, each with its own art, printed background and cut contour.</param>
 
+  <param name="clear" type="bool"
+         gui-text="Clear the last trace (remove its contour and background)">false</param>
   <param name="threshold" type="int" min="1" max="255" gui-text="Alpha threshold">128</param>
   <param name="tolerance" type="int" min="0" max="100"
          gui-text="Background tolerance (opaque images)">16</param>
@@ -24,10 +26,12 @@ sticker per design, each with its own art, printed background and cut contour.</
   <param name="cut_offset" type="float" min="0" max="20" precision="2"
          gui-text="Cut offset (mm)">1</param>
 
+  <param name="full_cut" type="bool"
+         gui-text="Full cut along the printed background (red; the cut becomes green)">false</param>
   <param name="bg" type="bool" gui-text="Printed background (not cut)">false</param>
   <param name="bg_offset" type="float" min="0" max="20" precision="2"
          gui-text="Background offset (mm)">4</param>
-  <param name="bg_color" type="color" gui-text="Background colour">4294967295</param>
+  <param name="bg_color" type="color" gui-text="Background colour">-1</param>
 
   <effect>
     <object-type>all</object-type>

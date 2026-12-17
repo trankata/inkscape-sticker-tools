@@ -158,6 +158,52 @@ class ExtensionCase(unittest.TestCase):
             y + (ys.max() + 1) * scale_y,
         )
 
+    def test_trace_full_cut_adds_a_red_line(self):
+        svg = svg_document(
+            '<g inkscape:groupmode="layer" inkscape:label="Art">'
+            '<image id="img1" x="20" y="30" width="100" height="100" '
+            'xlink:href="blob.png"/></g>'
+        )
+        out = self.load(
+            self.run_extension(
+                "sticker_trace.py",
+                ["--id=img1", "--cut=true", "--cut_offset=1", "--bg=true",
+                 "--bg_offset=3", "--full_cut=true"],
+                svg,
+            )
+        )
+        strokes = [(p.get("style") or "") for p in out.xpath(".//svg:path")
+                   if "stroke:#" in (p.get("style") or "")]
+        self.assertEqual(len(strokes), 2)
+        self.assertTrue(any("stroke:#00ff00" in st for st in strokes),
+                        "the cut contour is not green")
+        self.assertTrue(any("stroke:#ff0000" in st for st in strokes),
+                        "the full cut is not red")
+
+    @unittest.skipUnless(shutil.which("potrace"), "needs potrace")
+    def test_trace_clear_removes_its_result(self):
+        svg = svg_document(
+            '<g inkscape:groupmode="layer" inkscape:label="Art">'
+            '<image id="img1" x="20" y="30" width="100" height="100" '
+            'xlink:href="blob.png"/></g>'
+        )
+        traced = self.run_extension(
+            "sticker_trace.py",
+            ["--id=img1", "--cut=true", "--cut_offset=1", "--bg=true",
+             "--bg_offset=3"], svg).stdout
+        out = self.load(self.run_extension(
+            "sticker_trace.py", ["--id=img1", "--clear=true"],
+            traced.decode("utf-8")))
+        self.assertEqual(
+            [p for p in out.xpath(".//svg:path")
+             if "stroke:#ff0000" in (p.get("style") or "")], [])
+        self.assertEqual(
+            [p for p in out.xpath(".//svg:path")
+             if "fill:#ffffff" in (p.get("style") or "")], [])
+        self.assertEqual(
+            [el.get("data-sticker") for el in out.iterdescendants()
+             if el.get("data-sticker")], [])
+
     def test_trace_creates_red_contour_in_cut_layer(self):
         svg = svg_document(
             '<g inkscape:groupmode="layer" inkscape:label="Art">'

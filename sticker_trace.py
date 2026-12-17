@@ -33,7 +33,9 @@ import sticker_core as core
 import sticker_inkex as sx
 
 CUT_COLOR = "#ff0000"
+CUT_GREEN = "#00ff00"          # SkyCut reads green as its own tool
 STICKER_ATTR = "data-sticker"
+MADE_ATTR = "data-sticker-made"
 CUT_STYLE = (
     "fill:none;stroke:{color};stroke-width:{width:.4f};"
     "stroke-linejoin:round;stroke-linecap:round;filter:none"
@@ -425,6 +427,8 @@ class StickerTrace(inkex.EffectExtension):
         pars.add_argument("--tolerance", type=int, default=16)
         pars.add_argument("--shadow", type=int, default=0)
         pars.add_argument("--separate", type=inkex.Boolean, default=False)
+        pars.add_argument("--clear", type=inkex.Boolean, default=False)
+        pars.add_argument("--full_cut", type=inkex.Boolean, default=False)
         pars.add_argument("--cut", type=inkex.Boolean, default=True)
         pars.add_argument("--cut_offset", type=float, default=1.0)
         pars.add_argument("--bg", type=inkex.Boolean, default=False)
@@ -432,8 +436,39 @@ class StickerTrace(inkex.EffectExtension):
         pars.add_argument("--bg_color", type=inkex.Color,
                           default=inkex.Color(0xFFFFFFFF))
 
+    def _clear_trace(self, sources):
+        """Remove what the trace made: its contours, backgrounds and markers."""
+        markers = {element.get(STICKER_ATTR) for element in sources
+                   if element.get(STICKER_ATTR)}
+        made = [element for element in self.svg.iterdescendants()
+                if element.get(MADE_ATTR)]
+        if markers:
+            made = [element for element in made
+                    if element.get(STICKER_ATTR) in markers]
+        removed = 0
+        cleared_markers = set()
+        for element in made:
+            marker = element.get(STICKER_ATTR)
+            if marker:
+                cleared_markers.add(marker)
+            parent = element.getparent()
+            if parent is not None:
+                parent.remove(element)
+                removed += 1
+        if removed:
+            for element in self.svg.iterdescendants():
+                if element.get(STICKER_ATTR) in cleared_markers:
+                    element.attrib.pop(STICKER_ATTR, None)
+        inkex.errormsg(
+            f"Cleared {removed} contour(s)/background(s) made by the trace."
+            if removed else "Nothing to clear: no trace result found.")
+        return removed
+
     def effect(self):
         sources = selected_drawables(self.svg)
+        if self.options.clear:
+            self._clear_trace(sources)
+            return
         if not sources:
             raise inkex.AbortExtension(
                 "Select one or more images (PNG/WebP/JPG) to trace, or a group "
@@ -441,45 +476,16 @@ class StickerTrace(inkex.EffectExtension):
             )
         images = [element for element in sources
                   if isinstance(element, inkex.Image)]
-        if len(images) != len(sources):
-            # vectors, pictures and text together: one sticker around them all
-            cut_enabled = bool(self.options.cut)
-            cut_offset = max(0.0, float(self.options.cut_offset))
-            printed = []
-            if self.options.bg:
-                printed.append((max(0.0, float(self.options.bg_offset)),
-                                self.options.bg_color))
-            if not cut_enabled and not printed:
-                raise inkex.AbortExtension(
-                    "Nothing to draw: enable the cut contour or a printed "
-                    "background"
-                )
-            if cut_enabled and printed and printed[0][0] < cut_offset:
-                inkex.errormsg(
-                    "Warning: the printed background is narrower than the cut "
-                    "contour, so no printed border shows outside the cut line."
-                )
-            if self.options.separate:
-                inkex.errormsg(
-                    "A group of vectors, pictures and text is traced as one "
-                    "sticker; \"Split into separate stickers\" is for images."
-                )
-            requests = [("print", offset, color) for offset, color in printed]
-            if cut_enabled:
-                requests.append(("cut", cut_offset, None))
-            self._trace_composition(
-                sources, sx.document_path(self), requests,
-                sx.cut_layer(self.svg) if cut_enabled else None,
-                sx.uu_per_mm(self.svg) * 0.25)
-            return
+        mixed = len(images) != len(sources)
 
         cut_enabled = bool(self.options.cut)
         cut_offset = max(0.0, float(self.options.cut_offset))
+        full_cut = bool(self.options.full_cut)
         printed = []
         if self.options.bg:
             printed.append((max(0.0, float(self.options.bg_offset)),
                             self.options.bg_color))
-        if not cut_enabled and not printed:
+        if not cut_enabled and not printed and not full_cut:
             raise inkex.AbortExtension(
                 "Nothing to draw: enable the cut contour or a printed background"
             )
@@ -488,20 +494,36 @@ class StickerTrace(inkex.EffectExtension):
                 "Warning: the printed background is narrower than the cut "
                 "contour, so no printed border shows outside the cut line."
             )
-
+        cut_colour = CUT_GREEN if full_cut else CUT_COLOR
         requests = [("print", offset, color) for offset, color in printed]
         if cut_enabled:
             requests.append(("cut", cut_offset, None))
+        if full_cut:
+            # red: the whole sticker with its border, through the whole paper
+            requests.append(("fullcut", printed[0][0] if printed else cut_offset,
+                             None))
         offsets = [offset for _, offset, _ in requests]
 
-        cut_layer = sx.cut_layer(self.svg) if cut_enabled else None
+        if mixed:
+            if self.options.separate:
+                inkex.errormsg(
+                    "A group of vectors, pictures and text is traced as one "
+                    "sticker; \"Split into separate stickers\" is for images."
+                )
+            self._trace_composition(
+                sources, sx.document_path(self), requests,
+                sx.cut_layer(self.svg) if (cut_enabled or full_cut) else None,
+                sx.uu_per_mm(self.svg) * 0.25, cut_colour)
+            return
+
+        cut_layer = sx.cut_layer(self.svg) if (cut_enabled or full_cut) else None
         cut_width = sx.uu_per_mm(self.svg) * 0.25
         document_path = sx.document_path(self)
 
         for image in images:
             if self.options.separate:
                 self._place_pieces(image, document_path, offsets, requests,
-                                   cut_layer, cut_width)
+                                   cut_layer, cut_width, cut_colour)
                 continue
             marker = self.svg.get_unique_id("sticker")
             image.set(STICKER_ATTR, marker)
@@ -519,13 +541,14 @@ class StickerTrace(inkex.EffectExtension):
                     continue
                 element = PathElement()
                 element.set("id", self.svg.get_unique_id(
-                    "cut" if kind == "cut" else "background"))
+                    "cut" if kind in ("cut", "fullcut") else "background"))
                 element.set(STICKER_ATTR, marker)
-                if kind == "cut":
+                element.set(MADE_ATTR, "trace")
+                if kind in ("cut", "fullcut"):
                     element.set("d", str(path.transform(cut_into)))
-                    element.set(
-                        "style", CUT_STYLE.format(color=CUT_COLOR, width=cut_width)
-                    )
+                    element.set("style", CUT_STYLE.format(
+                        color=cut_colour if kind == "cut" else CUT_COLOR,
+                        width=cut_width))
                     cut_layer.append(element)
                 else:
                     element.set("d", str(path.transform(into)))
@@ -533,7 +556,7 @@ class StickerTrace(inkex.EffectExtension):
                     image.addprevious(element)
 
     def _trace_composition(self, sources, document_path, requests, cut_layer,
-                           cut_width):
+                           cut_width, cut_colour=CUT_COLOR):
         """One contour around the whole selection, offsets from its silhouette."""
         # a rendered composition is clean: a low threshold keeps thin details
         # (a crane's rope, a hairline) complete — the 128 meant for pictures
@@ -657,13 +680,14 @@ class StickerTrace(inkex.EffectExtension):
                 continue
             element = PathElement()
             element.set("id", self.svg.get_unique_id(
-                "cut" if kind == "cut" else "background"))
+                "cut" if kind in ("cut", "fullcut") else "background"))
             element.set(STICKER_ATTR, marker)
-            if kind == "cut":
+            element.set(MADE_ATTR, "trace")
+            if kind in ("cut", "fullcut"):
                 element.set("d", str(path.transform(cut_into)))
-                element.set(
-                    "style", CUT_STYLE.format(color=CUT_COLOR, width=cut_width)
-                )
+                element.set("style", CUT_STYLE.format(
+                    color=cut_colour if kind == "cut" else CUT_COLOR,
+                    width=cut_width))
                 cut_layer.append(element)
                 continue
             element.set("d", str(path.transform(into)))
@@ -672,7 +696,7 @@ class StickerTrace(inkex.EffectExtension):
             position += 1
 
     def _place_pieces(self, image, document_path, offsets, requests, cut_layer,
-                      cut_width):
+                      cut_width, cut_colour=CUT_COLOR):
         pieces = split_stickers(
             image, self.svg, document_path,
             self.options.threshold, self.options.tolerance, offsets,
@@ -692,12 +716,15 @@ class StickerTrace(inkex.EffectExtension):
                 if path is None:
                     continue
                 element = PathElement()
+                element.set("id", self.svg.get_unique_id(
+                    "cut" if kind in ("cut", "fullcut") else "background"))
                 element.set(STICKER_ATTR, marker)
-                if kind == "cut":
+                element.set(MADE_ATTR, "trace")
+                if kind in ("cut", "fullcut"):
                     element.set("d", str(path.transform(cut_into)))
-                    element.set(
-                        "style", CUT_STYLE.format(color=CUT_COLOR, width=cut_width)
-                    )
+                    element.set("style", CUT_STYLE.format(
+                        color=cut_colour if kind == "cut" else CUT_COLOR,
+                        width=cut_width))
                     cut_layer.append(element)
                 else:
                     element.set("d", str(path.transform(inverse)))
