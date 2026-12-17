@@ -312,10 +312,25 @@ def sticker_units(sources, document_path):
 
     units = []
     for elements in marked.values():
-        boxes = [box for box in (_unit_box(el, document_path) for el in elements)
-                 if box]
-        if boxes:
-            units.append((elements, _union(boxes)))
+        known = []
+        blind = []
+        for element in elements:
+            box = _unit_box(element, document_path)
+            if box:
+                known.append((element, box))
+            else:
+                blind.append(element)
+        if not known:
+            continue
+        # one marker can end up on more than one sticker (Ctrl+D keeps it):
+        # parts that overlap belong to the same sticker, separated ones do not
+        for position, indices in enumerate(
+                core.cluster_boxes([box for _, box in known])):
+            cluster = [known[index][0] for index in indices]
+            boxes = [known[index][1] for index in indices]
+            if position == 0 and blind:
+                cluster = blind + cluster
+            units.append((cluster, _union(boxes)))
 
     boxes = [_unit_box(el, document_path) for el in plain]
     known = [(box, element) for box, element in zip(boxes, plain) if box]

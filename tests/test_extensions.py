@@ -1046,6 +1046,30 @@ class ExtensionCase(unittest.TestCase):
         self.assertEqual(len(out.xpath(".//svg:image")), 2)
         self.assertEqual(len(self.cut_paths(out)), 2)
 
+    def test_repeated_marker_keeps_two_stickers_apart(self):
+        # Ctrl+D copies the marker too: two separate stickers share one name
+        body = svg_document(
+            '<g inkscape:groupmode="layer" inkscape:label="Art">'
+            '<image id="img1" x="10" y="10" width="30" height="30" '
+            'data-sticker="s1" xlink:href="blob.png"/>'
+            '<image id="img2" x="100" y="10" width="30" height="30" '
+            'data-sticker="s1" xlink:href="blob.png"/></g>'
+            '<g inkscape:groupmode="layer" inkscape:label="Cut">'
+            '<path id="cut1" data-sticker="s1" '
+            'd="M 10,10 L 40,10 L 40,40 L 10,40 Z" '
+            'style="fill:none;stroke:#ff0000"/>'
+            '<path id="cut2" data-sticker="s1" '
+            'd="M 100,10 L 130,10 L 130,40 L 100,40 Z" '
+            'style="fill:none;stroke:#ff0000"/></g>'
+        )
+        out = self.load(self.run_extension(
+            "sticker_sheet.py",
+            ["--id=img1", "--id=cut1", "--id=img2", "--id=cut2",
+             "--copies=1", "--gap_x=2", "--gap_y=2", "--margin=5"],
+            body))
+        self.assertEqual(len(out.xpath(".//svg:image")), 2)
+        self.assertEqual(len(self.cut_paths(out)), 2)
+
     def test_sheet_balances_the_last_page(self):
         out = self.load(
             self.run_extension(
