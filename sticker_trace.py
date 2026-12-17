@@ -36,6 +36,8 @@ CUT_COLOR = "#ff0000"
 CUT_GREEN = "#00ff00"          # SkyCut reads green as its own tool
 STICKER_ATTR = "data-sticker"
 MADE_ATTR = "data-sticker-made"
+FULL_CUT_INSET = 0.5        # mm: the red full cut sits inside the background
+                            # edge, so no white paper shows at the border
 CUT_STYLE = (
     "fill:none;stroke:{color};stroke-width:{width:.4f};"
     "stroke-linejoin:round;stroke-linecap:round;filter:none"
@@ -499,9 +501,14 @@ class StickerTrace(inkex.EffectExtension):
         if cut_enabled:
             requests.append(("cut", cut_offset, None))
         if full_cut:
-            # red: the whole sticker with its border, through the whole paper
-            requests.append(("fullcut", printed[0][0] if printed else cut_offset,
-                             None))
+            # red: the whole sticker with its border, through the whole paper;
+            # half a millimetre inside the background's edge so the cut
+            # cannot leave white paper showing
+            if printed:
+                offset = max(0.0, printed[0][0] - FULL_CUT_INSET)
+            else:
+                offset = cut_offset      # no printed edge to keep clear of
+            requests.append(("fullcut", offset, None))
         offsets = [offset for _, offset, _ in requests]
 
         if mixed:

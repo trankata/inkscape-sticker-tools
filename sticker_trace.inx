@@ -19,7 +19,7 @@
              gui-text="Cut offset (mm)">1</param>
 
       <param name="full_cut" type="bool"
-             gui-text="Full cut along the printed background (red; the cut becomes green)">false</param>
+             gui-text="Full cut, 0.5 mm inside the printed background (red; the cut becomes green)">false</param>
       <param name="bg" type="bool" gui-text="Printed background (not cut)">false</param>
       <param name="bg_offset" type="float" min="0" max="20" precision="2"
              gui-text="Background offset (mm)">4</param>
@@ -28,7 +28,7 @@
     </page>
     <page name="help" gui-text="Help">
         <param name="help" type="description">Contour in “Cut” = cutting line (green when Full cut is on);
-Full cut = red line along the printed background's edge; printed background = colour under the art.
+Full cut = red line 0.5 mm inside the printed background's edge; printed background = colour under the art.
 Transparent PNGs are traced by alpha; for JPG / white background the background is
 removed automatically.
 A group of vectors, pictures and text (a whole composition) is rendered and its

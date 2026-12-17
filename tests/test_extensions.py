@@ -179,6 +179,17 @@ class ExtensionCase(unittest.TestCase):
                         "the cut contour is not green")
         self.assertTrue(any("stroke:#ff0000" in st for st in strokes),
                         "the full cut is not red")
+        red = [p for p in out.xpath(".//svg:path")
+               if "stroke:#ff0000" in (p.get("style") or "")][0]
+        white = [p for p in out.xpath(".//svg:path")
+                 if "fill:#ffffff" in (p.get("style") or "")][0]
+        red_box = self.bbox(red)
+        white_box = self.bbox(white)
+        # the red line is half a millimetre inside the printed background
+        self.assertAlmostEqual(red_box[0], white_box[0] + 0.5, delta=0.15)
+        self.assertAlmostEqual(red_box[1], white_box[1] + 0.5, delta=0.15)
+        self.assertAlmostEqual(red_box[2], white_box[2] - 0.5, delta=0.15)
+        self.assertAlmostEqual(red_box[3], white_box[3] - 0.5, delta=0.15)
 
     def test_trace_full_cut_groups_the_cut_layer_by_colour(self):
         svg = svg_document(
