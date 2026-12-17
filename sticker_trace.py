@@ -427,7 +427,6 @@ class StickerTrace(inkex.EffectExtension):
         pars.add_argument("--tolerance", type=int, default=16)
         pars.add_argument("--shadow", type=int, default=0)
         pars.add_argument("--separate", type=inkex.Boolean, default=False)
-        pars.add_argument("--clear", type=inkex.Boolean, default=False)
         pars.add_argument("--full_cut", type=inkex.Boolean, default=False)
         pars.add_argument("--cut", type=inkex.Boolean, default=True)
         pars.add_argument("--cut_offset", type=float, default=1.0)
@@ -435,34 +434,6 @@ class StickerTrace(inkex.EffectExtension):
         pars.add_argument("--bg_offset", type=float, default=4.0)
         pars.add_argument("--bg_color", type=inkex.Color,
                           default=inkex.Color(0xFFFFFFFF))
-
-    def _clear_trace(self, sources):
-        """Remove what the trace made: its contours, backgrounds and markers."""
-        markers = {element.get(STICKER_ATTR) for element in sources
-                   if element.get(STICKER_ATTR)}
-        made = [element for element in self.svg.iterdescendants()
-                if element.get(MADE_ATTR)]
-        if markers:
-            made = [element for element in made
-                    if element.get(STICKER_ATTR) in markers]
-        removed = 0
-        cleared_markers = set()
-        for element in made:
-            marker = element.get(STICKER_ATTR)
-            if marker:
-                cleared_markers.add(marker)
-            parent = element.getparent()
-            if parent is not None:
-                parent.remove(element)
-                removed += 1
-        if removed:
-            for element in self.svg.iterdescendants():
-                if element.get(STICKER_ATTR) in cleared_markers:
-                    element.attrib.pop(STICKER_ATTR, None)
-        inkex.errormsg(
-            f"Cleared {removed} contour(s)/background(s) made by the trace."
-            if removed else "Nothing to clear: no trace result found.")
-        return removed
 
     def _group_cuts_by_colour(self, cut_layer):
         """When the full cut is on, the Cut layer holds two groups: the green
@@ -497,9 +468,6 @@ class StickerTrace(inkex.EffectExtension):
 
     def effect(self):
         sources = selected_drawables(self.svg)
-        if self.options.clear:
-            self._clear_trace(sources)
-            return
         if not sources:
             raise inkex.AbortExtension(
                 "Select one or more images (PNG/WebP/JPG) to trace, or a group "

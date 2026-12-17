@@ -4,8 +4,7 @@
   <id>org.trankata.sticker.trace</id>
 
   <param name="help" type="description">Contour in “Cut” = cutting line (green when Full cut is on);
-Full cut = red line along the printed background's edge; printed background = colour under the art;
-Clear removes the contour and background the last trace made.
+Full cut = red line along the printed background's edge; printed background = colour under the art.
 Transparent PNGs are traced by alpha; for JPG / white background the background is
 removed automatically.
 A group of vectors, pictures and text (a whole composition) is rendered and its
@@ -14,8 +13,6 @@ everything together.
 “Split into separate stickers” turns one picture holding several designs into one
 sticker per design, each with its own art, printed background and cut contour.</param>
 
-  <param name="clear" type="bool"
-         gui-text="Clear the last trace (remove its contour and background)">false</param>
   <param name="threshold" type="int" min="1" max="255" gui-text="Alpha threshold">128</param>
   <param name="tolerance" type="int" min="0" max="100"
          gui-text="Background tolerance (opaque images)">16</param>
