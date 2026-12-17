@@ -180,6 +180,40 @@ class ExtensionCase(unittest.TestCase):
         self.assertTrue(any("stroke:#ff0000" in st for st in strokes),
                         "the full cut is not red")
 
+    def test_trace_full_cut_groups_the_cut_layer_by_colour(self):
+        svg = svg_document(
+            '<g inkscape:groupmode="layer" inkscape:label="Art">'
+            '<image id="img1" x="20" y="30" width="100" height="100" '
+            'xlink:href="blob.png"/></g>'
+        )
+        out = self.load(
+            self.run_extension(
+                "sticker_trace.py",
+                ["--id=img1", "--cut=true", "--cut_offset=1", "--bg=true",
+                 "--bg_offset=3", "--full_cut=true"],
+                svg,
+            )
+        )
+        cut = [g for g in out.xpath(".//svg:g")
+               if g.get("{http://www.inkscape.org/namespaces/inkscape}label")
+               == "Cut"][0]
+        groups = [g for g in cut if g.tag_name == "g"]
+        self.assertEqual(len(groups), 2)
+        colours = []
+        for g in groups:
+            strokes = {("green" if "stroke:#00ff00" in (p.get("style") or "")
+                        else "red") for p in g if p.tag_name == "path"}
+            self.assertEqual(len(strokes), 1, "a group mixes both colours")
+            colours.append(strokes.pop())
+        self.assertEqual(sorted(colours), ["green", "red"])
+        # each group holds exactly its colour
+        for g in groups:
+            for p in g:
+                if p.tag_name == "path":
+                    style = p.get("style") or ""
+                    self.assertIn("stroke:#00ff00" if "green" in colours[
+                        groups.index(g)] else "stroke:#ff0000", style)
+
     @unittest.skipUnless(shutil.which("potrace"), "needs potrace")
     def test_trace_clear_removes_its_result(self):
         svg = svg_document(

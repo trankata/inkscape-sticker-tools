@@ -464,6 +464,37 @@ class StickerTrace(inkex.EffectExtension):
             if removed else "Nothing to clear: no trace result found.")
         return removed
 
+    def _group_cuts_by_colour(self, cut_layer):
+        """When the full cut is on, the Cut layer holds two groups: the green
+        cut contours and the red full cuts, so each colour can be cut as one."""
+        green = inkex.Group()
+        green.set("id", self.svg.get_unique_id("cut-green"))
+        green.set(inkex.addNS("label", "inkscape"), "Cut contours (green)")
+        green.set(MADE_ATTR, "trace")
+        red = inkex.Group()
+        red.set("id", self.svg.get_unique_id("cut-red"))
+        red.set(inkex.addNS("label", "inkscape"), "Full cut (red)")
+        red.set(MADE_ATTR, "trace")
+        greens, reds = [], []
+        for child in list(cut_layer):
+            if not isinstance(child, PathElement):
+                continue
+            style = child.get("style") or ""
+            if CUT_GREEN in style:
+                greens.append(child)
+            elif CUT_COLOR in style:
+                reds.append(child)
+        if not greens and not reds:
+            return
+        if greens:
+            cut_layer.append(green)
+            for path in greens:
+                green.append(path)
+        if reds:
+            cut_layer.append(red)
+            for path in reds:
+                red.append(path)
+
     def effect(self):
         sources = selected_drawables(self.svg)
         if self.options.clear:
@@ -510,10 +541,13 @@ class StickerTrace(inkex.EffectExtension):
                     "A group of vectors, pictures and text is traced as one "
                     "sticker; \"Split into separate stickers\" is for images."
                 )
+            cut_layer = (sx.cut_layer(self.svg)
+                         if (cut_enabled or full_cut) else None)
             self._trace_composition(
-                sources, sx.document_path(self), requests,
-                sx.cut_layer(self.svg) if (cut_enabled or full_cut) else None,
+                sources, sx.document_path(self), requests, cut_layer,
                 sx.uu_per_mm(self.svg) * 0.25, cut_colour)
+            if full_cut and cut_layer is not None:
+                self._group_cuts_by_colour(cut_layer)
             return
 
         cut_layer = sx.cut_layer(self.svg) if (cut_enabled or full_cut) else None
@@ -554,6 +588,9 @@ class StickerTrace(inkex.EffectExtension):
                     element.set("d", str(path.transform(into)))
                     element.set("style", _style(color))
                     image.addprevious(element)
+
+        if full_cut and cut_layer is not None:
+            self._group_cuts_by_colour(cut_layer)
 
     def _trace_composition(self, sources, document_path, requests, cut_layer,
                            cut_width, cut_colour=CUT_COLOR):
