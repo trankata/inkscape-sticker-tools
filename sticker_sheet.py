@@ -149,6 +149,55 @@ def _overlap(a, b):
     return a[2] > b[0] and a[0] < b[2] and a[3] > b[1] and a[1] < b[3]
 
 
+_LINK_ATTRS = (
+    "{http://www.w3.org/1999/xlink}href",
+    "href",
+    "{http://www.inkscape.org/namespaces/inkscape}href",
+)
+
+
+def linked_followers(elements):
+    """Elements whose shape follows another element of the same sticker.
+
+    A linked offset (or clone) copies what it points at, and a text laid out
+    on a path is placed along that path.  Such an element must not be moved on
+    its own: Inkscape recomputes it from the thing it points at, so moving
+    both moves it twice.
+    """
+    by_id = {}
+    for element in elements:
+        element_id = element.get("id")
+        if element_id:
+            by_id[element_id] = element
+    followers = set()
+    for element in elements:
+        element_id = element.get("id")
+        for attr in _LINK_ATTRS:
+            reference = element.get(attr)
+            if (reference and reference.startswith("#")
+                    and reference[1:] in by_id
+                    and reference[1:] != element_id):
+                followers.add(id(element))
+                break
+    for element in elements:
+        for text_path in element.xpath(".//svg:textPath"):
+            reference = (text_path.get(_LINK_ATTRS[0])
+                         or text_path.get("href") or "")
+            if reference.startswith("#") and reference[1:] in by_id:
+                followers.add(id(by_id[reference[1:]]))
+    return followers
+
+
+def remap_references(node, mapping):
+    """Point references inside a copy at that copy's own elements."""
+    for element in node.iter():
+        for attr in _LINK_ATTRS:
+            reference = element.get(attr)
+            if (reference and reference.startswith("#")
+                    and reference[1:] in mapping):
+                element.set(attr, "#" + (mapping[reference[1:]].get("id") or ""))
+
+
 def _group_effect(node):
     """True when a group carries an effect that belongs to the group as a whole.
 
@@ -897,6 +946,7 @@ class StickerSheet(inkex.EffectExtension):
 
         copy_number = 0
         for kind, (elements, box) in enumerate(units):
+            followers = linked_followers(elements)
             cells = list(range(kind, total, kinds))
             for cell in cells:
                 origin = cell_origins[cell]
@@ -909,17 +959,27 @@ class StickerSheet(inkex.EffectExtension):
                     matrix = _placement(box, x, y, turned)
                 if cell == cells[0]:
                     for element in elements:
+                        if id(element) in followers:
+                            continue      # follows its owner / its path
                         element.transform = placed_transform(element, matrix)
                     continue
                 # copies get their own marker, so a later run still knows which
                 # parts belong together (and never merges two copies)
                 copy_number += 1
+                mapping = {}
+                pairs = []
                 for element in elements:
                     duplicate = element.duplicate()
+                    pairs.append((element, duplicate))
+                    if element.get("id"):
+                        mapping[element.get("id")] = duplicate
                     marker = element.get(STICKER_ATTR)
                     if marker:
                         duplicate.set(STICKER_ATTR, f"{marker}#{copy_number}")
-                    duplicate.transform = placed_transform(element, matrix)
+                    if id(element) not in followers:
+                        duplicate.transform = placed_transform(element, matrix)
+                for _element, duplicate in pairs:
+                    remap_references(duplicate, mapping)
 
         pages_before = len(self.svg.namedview.get_pages())
         self._trim_empty_pages(document_path)

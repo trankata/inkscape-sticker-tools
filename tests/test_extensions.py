@@ -1027,6 +1027,50 @@ class ExtensionCase(unittest.TestCase):
         self.assertEqual(len(out.xpath(".//svg:image")), 2)
         self.assertEqual(len(self.cut_paths(out)), 2)
 
+    def test_sheet_keeps_linked_text_with_its_path(self):
+        # text on a textPath and a linked offset follow their own parts:
+        # moving them too doubles the move, and a copy must point at the copy
+        body = svg_document(
+            '<g inkscape:groupmode="layer" inkscape:label="Art">'
+            '<path id="curve" data-sticker="s1" '
+            'd="M 10 100 C 40 80 70 120 100 100" '
+            'style="fill:none;stroke:#000000"/>'
+            '<text id="label" data-sticker="s1" transform="translate(20,80)" '
+            'style="font-size:10px"><textPath xlink:href="#curve">HI</textPath>'
+            '</text>'
+            '<path id="outline" data-sticker="s1" xlink:href="#label" '
+            'd="M 10 100 L 20 100" style="fill:none;stroke:#000000"/>'
+            '</g>'
+            '<g inkscape:groupmode="layer" inkscape:label="Cut">'
+            '<path id="cut1" data-sticker="s1" '
+            'd="M 5,70 L 105,70 L 105,105 L 5,105 Z" '
+            'style="fill:none;stroke:#ff0000"/></g>'
+        )
+        out = self.load(self.run_extension(
+            "sticker_sheet.py",
+            ["--id=curve", "--id=label", "--id=outline", "--id=cut1",
+             "--copies=2", "--gap_x=2", "--gap_y=2", "--margin=5"], body))
+        curves = [p for p in out.xpath(".//svg:path")
+                  if "M 10 100 C 40 80 70 120 100 100" in (p.get("d") or "")]
+        self.assertEqual(len(curves), 2)
+        # the original curve stayed put (the text's transform carries the move)
+        self.assertIn(curves[0].get("transform") or "", ("", None))
+        texts = out.xpath(".//svg:text")
+        self.assertEqual(len(texts), 2)
+        targets = [t.find("{http://www.w3.org/2000/svg}textPath").get(
+            "{http://www.w3.org/1999/xlink}href") for t in texts]
+        self.assertNotEqual(targets[0], targets[1],
+                            "the copy points at the original's path")
+        for target in targets:
+            self.assertIsNotNone(out.getElementById(target[1:]), target)
+        outlines = [p for p in out.xpath(".//svg:path")
+                    if "inkscape:offset" in (p.get(
+                        "{http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd}type") or "")
+                    or p.get("{http://www.w3.org/1999/xlink}href")]
+        linked = [p.get("{http://www.w3.org/1999/xlink}href") for p in outlines]
+        self.assertEqual(len(set(linked)), 2,
+                         "the copy's linked outline points at the original")
+
     def test_sheet_moves_a_clipped_group_as_a_whole(self):
         # the clip path lives in the group's own space: the group has to move
         # (and be duplicated) together with its parts
