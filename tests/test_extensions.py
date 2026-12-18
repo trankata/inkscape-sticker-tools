@@ -4,6 +4,7 @@
 Skipped when Inkscape's inkex module cannot be imported.
 """
 
+import base64
 import io
 import math
 import os
@@ -224,6 +225,26 @@ class ExtensionCase(unittest.TestCase):
                     style = p.get("style") or ""
                     self.assertIn("stroke:#00ff00" if "green" in colours[
                         groups.index(g)] else "stroke:#ff0000", style)
+
+    def test_big_picture_is_a_file_in_the_render_copy(self):
+        # a data URI over 10 MB cannot be read back by libxml2 (code 77), so
+        # the render copy references pictures by file name instead
+        import sticker_trace
+        payload = b"x" * 64
+        data = "data:image/png;base64," + base64.b64encode(payload).decode()
+        svg = svg_document(
+            '<g inkscape:groupmode="layer" inkscape:label="Art">'
+            f'<image id="img1" x="20" y="30" width="40" height="40" '
+            f'xlink:href="{data}"/></g>'
+        )
+        root = inkex.load_svg(io.BytesIO(svg.encode())).getroot()
+        folder = Path(self.tmp) / "render"
+        folder.mkdir()
+        sticker_trace._embed_images(root, None, folder)
+        image = root.xpath(".//svg:image")[0]
+        self.assertEqual(image.get("{http://www.w3.org/1999/xlink}href"),
+                         "image1.png")
+        self.assertEqual((folder / "image1.png").read_bytes(), payload)
 
     def test_trace_creates_red_contour_in_cut_layer(self):
         svg = svg_document(

@@ -115,31 +115,63 @@ def _source_bbox(sources, document_path):
             max(b[2] for b in boxes), max(b[3] for b in boxes))
 
 
-def _embed_images(root, document_path):
-    """Inline linked pictures so the render copy needs no other files."""
-    if not document_path:
-        return
-    base = FilePath(document_path).parent
+_MIME_TYPES = {mime: suffix for suffix, mime in _MIMES.items()}
+
+
+def _embed_images(root, document_path, folder=None):
+    """Make the render copy self-contained.
+
+    With ``folder`` the pictures are written beside the render copy and only
+    referenced by name: a base64 data URI lives in an XML attribute, and
+    libxml2 refuses an attribute over 10 MB ("Huge input lookup", code 77), so
+    a big picture inlined that way cannot be read back.
+    """
+    base = FilePath(document_path).parent if document_path else None
+    counter = 0
     for element in root.iterdescendants():
         if not isinstance(element, inkex.Image):
             continue
         href = sx.image_href(element)
-        if not href or href.startswith("data:"):
+        if not href:
             continue
-        target = FilePath(href)
-        if href.startswith("file:"):
-            target = FilePath(href[5:])
-        elif not target.is_absolute():
-            target = (base / href).resolve()
-        if not target.is_file():
+        data = None
+        mime = None
+        if href.startswith("data:"):
+            if folder is None:
+                continue
+            head, _, payload = href.partition(",")
+            mime = head[5:].split(";")[0] or "image/png"
+            try:
+                data = base64.b64decode(payload)
+            except Exception:
+                continue
+        else:
+            target = FilePath(href)
+            if href.startswith("file:"):
+                target = FilePath(href[5:])
+            elif base is not None and not target.is_absolute():
+                target = (base / href).resolve()
+            if not target.is_file():
+                continue
+            mime = _MIMES.get(target.suffix.lower(), "image/png")
+            try:
+                data = target.read_bytes()
+            except OSError:
+                continue
+        suffix = _MIME_TYPES.get(mime, ".png")
+        if folder is None:
+            payload = base64.b64encode(data).decode("ascii")
+            element.set(sx.XLINK_HREF, f"data:{mime};base64,{payload}")
+            element.attrib.pop(sx.SODIPODI_ABSREF, None)
             continue
-        mime = _MIMES.get(target.suffix.lower(), "image/png")
-        payload = base64.b64encode(target.read_bytes()).decode("ascii")
-        element.set(sx.XLINK_HREF, f"data:{mime};base64,{payload}")
+        counter += 1
+        name = f"image{counter}{suffix}"
+        (folder / name).write_bytes(data)
+        element.set(sx.XLINK_HREF, name)
         element.attrib.pop(sx.SODIPODI_ABSREF, None)
 
 
-def _render_copy(svg, sources, document_path):
+def _render_copy(svg, sources, document_path, folder=None):
     """A copy of the document showing only the sources, unchanged otherwise."""
     root = copy.deepcopy(svg)
     required = set()
@@ -169,7 +201,7 @@ def _render_copy(svg, sources, document_path):
             style = element.get("style") or ""
             element.set("style", style.rstrip(";") + ";display:none")
 
-    _embed_images(root, document_path)
+    _embed_images(root, document_path, folder)
     return root
 
 
@@ -232,11 +264,11 @@ def render_selection(svg, sources, document_path, threshold, dpi=300):
                 break
     page = sx.page_rect(svg, page_index)
 
-    render = _render_copy(svg, sources, document_path)
     temporary = FilePath(tempfile.mkdtemp(prefix="sticker-trace-"))
     render_path = temporary / "render.svg"
     png_path = temporary / "render.png"
     try:
+        render = _render_copy(svg, sources, document_path, temporary)
         render_path.write_bytes(inkex.etree.tostring(render))
         renderer = _render_picture(render_path, png_path, page, dpi, inkscape)
         if not png_path.exists():
