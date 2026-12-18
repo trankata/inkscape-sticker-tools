@@ -87,6 +87,19 @@ def _inkscape_binary():
         found = shutil.which(name)
         if found:
             return found
+    candidates = []
+    # the Inkscape that started this extension (its parent process)
+    try:
+        exe = os.readlink(f"/proc/{os.getppid()}/exe")
+        if "inkscape" in os.path.basename(exe).lower():
+            candidates.append(exe)
+    except OSError:
+        pass
+    candidates += ["/usr/bin/inkscape", "/usr/local/bin/inkscape",
+                   "/snap/bin/inkscape", "/app/bin/inkscape"]
+    for candidate in candidates:
+        if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+            return candidate
     return None
 
 
@@ -221,7 +234,7 @@ def _render_picture(render_path, png_path, page, dpi, inkscape):
             result = subprocess.run(base + extra, capture_output=True, text=True,
                                     env=env)
             if png_path.exists():
-                return "inkscape"
+                return "inkscape", ""
             message = ((message + " " if message else "")
                        + (result.stderr or result.stdout or "").strip())
     rsvg = _rsvg_binary()
@@ -232,10 +245,10 @@ def _render_picture(render_path, png_path, page, dpi, inkscape):
              "-o", str(png_path), str(render_path)],
             capture_output=True, text=True)
         if png_path.exists():
-            return "rsvg-convert"
+            return "rsvg-convert", message[-400:]
         message = ((message + " " if message else "")
                    + (result.stderr or result.stdout or "").strip())
-    return message[-400:]
+    return None, message[-400:]
 
 
 def render_selection(svg, sources, document_path, threshold, dpi=300):
@@ -270,11 +283,12 @@ def render_selection(svg, sources, document_path, threshold, dpi=300):
     try:
         render = _render_copy(svg, sources, document_path, temporary)
         render_path.write_bytes(inkex.etree.tostring(render))
-        renderer = _render_picture(render_path, png_path, page, dpi, inkscape)
+        renderer, note = _render_picture(render_path, png_path, page, dpi,
+                                         inkscape)
         if not png_path.exists():
             raise inkex.AbortExtension(
                 "Could not render the selection"
-                + (": " + renderer if renderer else
+                + (": " + note if note else
                    " (install rsvg-convert or check Inkscape)")
             )
         with Image.open(png_path) as image:
@@ -301,6 +315,7 @@ def render_selection(svg, sources, document_path, threshold, dpi=300):
         "scale_x": scale_x,
         "scale_y": scale_y,
         "renderer": renderer,
+        "renderer_note": note,
     }
 
 
@@ -611,10 +626,12 @@ class StickerTrace(inkex.EffectExtension):
         has_text = any(isinstance(el, inkex.TextElement) or el.xpath(".//svg:text")
                        for el in sources)
         if has_text and rendered.get("renderer") == "rsvg-convert":
+            detail = (rendered.get("renderer_note") or "").strip()
             inkex.errormsg(
                 "Warning: the group contains text, but Inkscape's renderer was "
-                "not available, so rsvg-convert drew it — the outline may "
-                "follow a different font."
+                "not available" + (f" ({detail[-200:]})" if detail else "")
+                + ", so rsvg-convert drew it — the outline may follow a "
+                "different font."
             )
         mask = rendered["mask"]
         if not mask.any():
