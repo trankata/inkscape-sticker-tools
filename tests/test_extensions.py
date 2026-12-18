@@ -796,6 +796,11 @@ class ExtensionCase(unittest.TestCase):
         self.assertEqual(len(filtered), 1)
         self.assertTrue(filtered[0].get("clip-path"),
                         "the shadow was not clipped to the artwork")
+        # an id-less path in <clipPath> makes Inkscape move a label laid out
+        # on a textPath (and the offset outline that follows it)
+        for clip in out.xpath(".//svg:clipPath"):
+            for shape in clip:
+                self.assertTrue(shape.get("id"), "clip shape without an id")
         backgrounds = [el for el in out.xpath(".//svg:path")
                        if "fill:#ffffff"
                        in (el.get("style") or "").replace(" ", "")]

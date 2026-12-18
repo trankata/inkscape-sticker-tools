@@ -672,7 +672,13 @@ class StickerTrace(inkex.EffectExtension):
                 while node is not None and node.tag_name != "svg":
                     if id(node) not in seen_filter and has_filter(node):
                         seen_filter.add(id(node))
-                        filtered.append(node)
+                        # a clip on text laid out on a path (textPath) moves
+                        # the label in Inkscape; its shadow stays inside the
+                        # artwork anyway, so leave it unclipped
+                        on_path = (node.tag_name == "text"
+                                   and node.xpath(".//svg:textPath"))
+                        if not on_path:
+                            filtered.append(node)
                     node = node.getparent()
             defs = self.svg.xpath(".//svg:defs")
             defs = defs[0] if defs else None
@@ -695,6 +701,7 @@ class StickerTrace(inkex.EffectExtension):
                     clip.set("id", self.svg.get_unique_id("artclip"))
                     clip.set("clipPathUnits", "userSpaceOnUse")
                     piece = PathElement()
+                    piece.set("id", self.svg.get_unique_id("clipshape"))
                     piece.set("d", str(silhouette.transform(inverse)))
                     clip.append(piece)
                     defs.append(clip)
