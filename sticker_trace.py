@@ -229,6 +229,10 @@ def _render_picture(render_path, png_path, page, dpi, inkscape):
                 f"--export-dpi={dpi}", "--export-background-opacity=0"]
         env = {key: value for key, value in os.environ.items()
                if not key.startswith(("INKSCAPE_", "SELF_"))}
+        # Inkscape 1.3+ registers its command line as a D-Bus application and
+        # aborts with Gio::Error when the GUI already owns that name; SELF_CALL
+        # makes the command line run as non-unique (an upstream workaround)
+        env["SELF_CALL"] = "1"
         for extra in ([], [f"--app-id-tag=sticker-trace-{os.getpid()}"]):
             png_path.unlink(missing_ok=True)
             result = subprocess.run(base + extra, capture_output=True, text=True,
