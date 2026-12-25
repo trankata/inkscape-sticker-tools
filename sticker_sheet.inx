@@ -20,8 +20,6 @@
              gui-text="Put the sheet on page">1</param>
       <param name="nest" type="bool"
              gui-text="Nest (turn stickers to any angle)">false</param>
-      <param name="rotate" type="bool"
-             gui-text="Turn stickers 90° when that saves space">true</param>
       <param name="fill" type="bool"
              gui-text="Fill every page before starting the next">true</param>
       <param name="all_objects" type="bool"

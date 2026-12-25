@@ -759,13 +759,7 @@ class StickerSheet(inkex.EffectExtension):
             kind_masks = [silhouette_mask(elements, unit_box, cell_size,
                                           document_path)
                           for elements, unit_box in units]
-            if rotate:
-                angles = list(NEST_ANGLES)
-            else:
-                angles = sorted({
-                    (tilt) % 360.0
-                    for tilt in (0.0, 15.0, -15.0, 30.0, -30.0, 45.0, -45.0)
-                })
+            angles = list(NEST_ANGLES)
             mask_boxes = []
             for (elements, unit_box), mask in zip(units, kind_masks):
                 ys, xs = np.nonzero(mask)

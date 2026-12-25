@@ -125,7 +125,6 @@ Every run writes what it measured and the factor it used to
 | Fill every page before starting the next | On (default): pages are filled one after another, so only the last one is sparse. Off: the stickers are spread evenly over the pages instead. |
 | New pages go | `to the right` (default) or `below`. |
 | Nest (turn stickers to any angle) | Off by default. Places every sticker by its real silhouette — upright, sideways or leaning up to 45° either way (multiples of 15°) — with the gap kept between the printed outlines. Slower, and the sheet looks less neat. Falls back to the plain packing when that needs fewer pages. |
-| Turn stickers 90° | Turns a sticker only when it does not fit the other way. Note that it is printed sideways too. |
 | Save one cut-ready SVG per page | Writes `mydoc_sheet1.svg` ... into a `mydoc_sheets/` folder next to the document. |
 
 So the page content is your choice: run the tool again per page with another
@@ -159,8 +158,7 @@ never touches.
 - Automatic packing uses a skyline: each sticker goes to the lowest place it
   fits, which closes the gaps left next to taller stickers instead of starting
   a new row.
-- A sticker is turned 90° only when that is the only way to fit it (the
-  option can be switched off).
+- A sticker is turned 90° only when that is the only way to fit it.
 - When the last page would be nearly empty the stickers are spread evenly over
   the pages instead.
 
