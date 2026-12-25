@@ -727,11 +727,37 @@ class StickerSheet(inkex.EffectExtension):
 
         def plain_layout():
             strategy = "shelf" if wanted else "skyline"
+            rng = random.Random(1234)
+            attempts = 16 if total <= 60 else 4
+            orders = [list(range(total))]
+            for _ in range(attempts - 1):
+                order = list(range(total))
+                rng.shuffle(order)
+                orders.append(order)
 
             def pack(limit):
-                return core.pack_pages(sizes, area_w, area_h,
-                                       gap_x=gap_x, gap_y=gap_y, columns=limit,
-                                       rotate=rotate, strategy=strategy)
+                """The best packing over a few sticker orders (fewest pages)."""
+                best = None
+                for order in orders:
+                    reordered = [sizes[index] for index in order]
+                    try:
+                        pages = core.pack_pages(
+                            reordered, area_w, area_h, gap_x=gap_x,
+                            gap_y=gap_y, columns=limit, rotate=rotate,
+                            strategy=strategy)
+                    except ValueError:
+                        if not wanted:
+                            raise
+                        continue
+                    pages = [[(order[entry[0]],) + tuple(entry[1:])
+                              for entry in page] for page in pages]
+                    score = (len(pages), max(len(page) for page in pages))
+                    if best is None or score < best[0]:
+                        best = (score, pages)
+                if best is None:
+                    raise ValueError("The stickers do not fit any page")
+                return best[1]
+
             try:
                 try:
                     result = pack(wanted)
