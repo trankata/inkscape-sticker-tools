@@ -90,6 +90,7 @@ def _unit_box(element, document_path):
 
 
 STICKER_ATTR = "data-sticker"
+PLACED_ATTR = "data-sticker-placement"
 
 # Tilts the nesting may use: upright and sideways, each leaning a little.
 NEST_ANGLES = sorted({0.0, 90.0} | {
@@ -567,6 +568,25 @@ def _placement_angle(box, mask_box, x, y, angle, width, height):
                       _rotation_matrix(centre_x, centre_y, angle))
 
 
+def undo_placements(elements):
+    """Put the stickers back as they were before the last sheet run.
+
+    A run records the transform each sticker had before it placed it in
+    PLACED_ATTR; without undoing it a second run would measure the turned
+    sticker (its bigger bounding box) and turn it again, so every run would
+    drift.  Restoring the old transform also works on a page file, whose
+    layer is translated.
+    """
+    for element in elements:
+        if PLACED_ATTR not in element.attrib:
+            continue
+        text = element.attrib.pop(PLACED_ATTR)
+        try:
+            element.transform = inkex.Transform(text)
+        except Exception:
+            continue
+
+
 def _placement(box, x, y, rotated):
     """Put a sticker's bounding box at (x, y), optionally turned 90 degrees."""
     left, top, right, bottom = box
@@ -675,6 +695,7 @@ class StickerSheet(inkex.EffectExtension):
                 )
 
         document_path = sx.document_path(self)
+        undo_placements(sources)
         units, unmeasured = sticker_units(sources, document_path)
         self._report_skipped(in_mark, unmeasured, document_path)
         if not units:
@@ -995,6 +1016,7 @@ class StickerSheet(inkex.EffectExtension):
                     for element in elements:
                         if id(element) in followers:
                             continue      # follows its owner / its path
+                        element.set(PLACED_ATTR, str(initial[element]))
                         element.transform = placed_transform(element, matrix)
                     continue
                 # copies get their own marker, so a later run still knows which
@@ -1011,6 +1033,7 @@ class StickerSheet(inkex.EffectExtension):
                     if marker:
                         duplicate.set(STICKER_ATTR, f"{marker}#{copy_number}")
                     if id(element) not in followers:
+                        duplicate.set(PLACED_ATTR, str(initial[element]))
                         duplicate.transform = placed_transform(element, matrix)
                 for _element, duplicate in pairs:
                     remap_references(duplicate, mapping)

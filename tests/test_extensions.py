@@ -1253,6 +1253,21 @@ class ExtensionCase(unittest.TestCase):
         self.assertEqual(len(self.cut_paths(out)), 2)
         self.assertEqual(len(out.namedview.get_pages()), 1)
 
+    def test_sheet_run_twice_keeps_the_same_placement(self):
+        args = ["--all_objects=true", "--copies=1", "--gap_x=1", "--gap_y=1",
+                "--margin=4", "--nest=true", "--save_files=false"]
+        first = self.run_extension("sticker_sheet.py", args,
+                                   self.sheet_document())
+        second = self.run_extension("sticker_sheet.py", args,
+                                    first.stdout.decode("utf-8"))
+        one = self.load(first)
+        two = self.load(second)
+        self.assertEqual(len(one.namedview.get_pages()),
+                         len(two.namedview.get_pages()))
+        transforms = lambda svg: sorted(
+            element.get("transform") or "" for element in self.cut_paths(svg))
+        self.assertEqual(transforms(one), transforms(two))
+
     def test_sheet_can_skip_the_per_page_files(self):
         self.load(
             self.run_extension(
