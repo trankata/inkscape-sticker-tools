@@ -19,7 +19,13 @@ from pathlib import Path
 
 import numpy as np
 from PIL import Image
-from scipy import ndimage
+
+try:
+    from scipy import ndimage
+except ImportError:            # e.g. the Python inside the Inkscape 1.5 AppImage
+    ndimage = None
+
+import sticker_np as snp
 
 POTRACE_GROUP_RE = re.compile(r'<g[^>]*\btransform="([^"]+)"')
 POTRACE_PATH_RE = re.compile(r'<path[^>]*?\bd="([^"]+)"')
@@ -66,9 +72,19 @@ def background_uniformity(image, tolerance=16.0, border=2):
     return float(close.mean())
 
 
+def _label(mask, connectivity=1):
+    """Connected components, with scipy when it is there and numpy otherwise."""
+    mask = np.asarray(mask, dtype=bool)
+    if ndimage is not None:
+        if connectivity == 1:
+            return ndimage.label(mask)
+        return ndimage.label(mask, structure=np.ones((3, 3), dtype=int))
+    return snp.label(mask, connectivity=connectivity)
+
+
 def _border_connected(mask):
     """Only the parts of ``mask`` that reach the image border."""
-    labels, count = ndimage.label(np.asarray(mask, dtype=bool))
+    labels, count = _label(mask)
     if count == 0:
         return np.zeros(np.asarray(mask).shape, dtype=bool)
     edges = np.concatenate([labels[0, :], labels[-1, :], labels[:, 0], labels[:, -1]])
@@ -134,13 +150,22 @@ def smooth_mask(mask, sigma_px):
     mask = np.asarray(mask, dtype=bool)
     if sigma_px <= 0:
         return mask
-    blurred = ndimage.gaussian_filter(mask.astype(float), sigma_px)
+    blurred = _gaussian(mask.astype(float), sigma_px)
     return blurred >= 0.5
+
+
+def _gaussian(array, sigma):
+    """Gaussian blur, with scipy when it is there and numpy otherwise."""
+    if ndimage is not None:
+        return ndimage.gaussian_filter(array, sigma)
+    return snp.gaussian_filter(array, sigma)
 
 
 def fill_internal_holes(mask):
     """Fill transparent holes so that only the outer silhouette is kept."""
-    return ndimage.binary_fill_holes(mask)
+    if ndimage is not None:
+        return ndimage.binary_fill_holes(mask)
+    return snp.binary_fill_holes(mask)
 
 
 def dilate_mask(mask, radius_px):
@@ -157,8 +182,10 @@ def dilate_mask(mask, radius_px):
     pad = int(math.ceil(radius_px)) + 2
     padded = np.pad(np.asarray(mask, dtype=bool), pad, mode="constant",
                     constant_values=False)
-    distance = ndimage.distance_transform_edt(~padded)
-    return distance <= radius_px, -pad, -pad
+    if ndimage is not None:
+        distance = ndimage.distance_transform_edt(~padded)
+        return distance <= radius_px, -pad, -pad
+    return snp.disk_dilate(padded, radius_px), -pad, -pad
 
 
 def offset_masks(mask, radii):
@@ -176,14 +203,17 @@ def offset_masks(mask, radii):
     pad = int(math.ceil(largest)) + 2
     padded = np.pad(np.asarray(mask, dtype=bool), pad, mode="constant",
                     constant_values=False)
-    distance = ndimage.distance_transform_edt(~padded)
-    return [(distance <= radius, -pad, -pad) for radius in radii]
+    if ndimage is not None:
+        distance = ndimage.distance_transform_edt(~padded)
+        return [(distance <= radius, -pad, -pad) for radius in radii]
+    return [(snp.disk_dilate(padded, radius), -pad, -pad)
+            for radius in radii]
 
 
 def label_islands(mask, min_area=16):
     """Split a mask into separate shapes (touching pixels stay together)."""
     mask = np.asarray(mask, dtype=bool)
-    labels, count = ndimage.label(mask, structure=np.ones((3, 3), dtype=int))
+    labels, count = _label(mask, connectivity=2)
     islands = []
     for index in range(1, count + 1):
         region = labels == index

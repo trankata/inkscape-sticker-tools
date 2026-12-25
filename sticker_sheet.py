@@ -637,6 +637,11 @@ def _describe(element):
 
 
 class StickerSheet(inkex.EffectExtension):
+
+    def has_changed(self, ret):
+        # inkex compares by serialising the whole document twice; the sheet
+        # always hands over its document, so skip that
+        return True
     def add_arguments(self, pars):
         pars.add_argument("--pages", default="options")
         pars.add_argument("--copies", type=int, default=20)
@@ -1022,6 +1027,31 @@ class StickerSheet(inkex.EffectExtension):
         except OSError:
             pass
 
+    def _drawable_boxes(self, document_path):
+        """Every visible drawable with its box, measured once.
+
+        sx.element_bbox follows the composed transforms (inkex's own
+        bounding_box() stops at the element), so a copy moved by a transform
+        lands on the right page.
+        """
+        found = []
+        for element in self.svg.iterdescendants():
+            if isinstance(element, (Layer, Group)):
+                continue
+            if not isinstance(element, (ShapeElement, Image, Use, TextElement)):
+                continue
+            if sx.is_definition(element):
+                continue
+            try:
+                if not element.is_visible():
+                    continue
+            except Exception:
+                continue
+            box = sx.element_bbox(element, document_path)
+            if box is not None:
+                found.append((element, box))
+        return found
+
     def _write_run_log(self, pages_before, pages_after, units, total,
                        layout_kind="plain"):
         """Write a short report of the last run next to the extension."""
@@ -1032,32 +1062,18 @@ class StickerSheet(inkex.EffectExtension):
             "",
         ]
         pages = self.svg.namedview.get_pages()
-        drawables = [
-            element for element in self.svg.iterdescendants()
-            if not isinstance(element, (Layer, Group))
-            and isinstance(element, (ShapeElement, Image, Use, TextElement))
-            and not sx.is_definition(element)
-        ]
+        drawables = self._drawable_boxes(sx.document_path(self))
         for index, page in enumerate(pages):
             left, top, width, height = sx.page_box(page, self.svg)
-            rect = inkex.BoundingBox((left, left + width), (top, top + height))
-            inside = []
-            for element in drawables:
-                try:
-                    if not element.is_visible():
-                        continue
-                    box = element.bounding_box()
-                except Exception:
-                    continue
-                if box is None:
-                    continue
-                if (box.right > rect.left and box.left < rect.left + rect.width
-                        and box.bottom > rect.top
-                        and box.top < rect.top + rect.height):
-                    inside.append((element, box))
+            right, bottom = left + width, top + height
+            inside = [
+                (element, box) for element, box in drawables
+                if (box[2] > left and box[0] < right
+                    and box[3] > top and box[1] < bottom)
+            ]
             lines.append(
-                f"page {index + 1} ({rect.left:g},{rect.top:g} "
-                f"{rect.width:g}x{rect.height:g}): {len(inside)} visible objects")
+                f"page {index + 1} ({left:g},{top:g} "
+                f"{width:g}x{height:g}): {len(inside)} visible objects")
             for element, box in inside[:5]:
                 layer = element.getparent()
                 label = "?"
@@ -1068,8 +1084,8 @@ class StickerSheet(inkex.EffectExtension):
                     layer = layer.getparent()
                 lines.append(
                     f"    {element.tag_name} id={element.get('id')!r} "
-                    f"layer={label!r} bbox=({box.left:.1f},{box.top:.1f},"
-                    f"{box.right:.1f},{box.bottom:.1f})")
+                    f"layer={label!r} bbox=({box[0]:.1f},{box[1]:.1f},"
+                    f"{box[2]:.1f},{box[3]:.1f})")
         try:
             (HERE / "sticker_tools_last_run.txt").write_text(
                 "\n".join(lines) + "\n", encoding="utf-8")
@@ -1083,29 +1099,15 @@ class StickerSheet(inkex.EffectExtension):
             pages = list(namedview.findall("inkscape:page"))
         except Exception:
             return
+        boxes = [box for _element, box in self._drawable_boxes(document_path)]
         while len(pages) > 1:
             page = pages[-1]
             left, top, width, height = sx.page_box(page, self.svg)
-            rect = inkex.BoundingBox((left, left + width), (top, top + height))
-            used = False
-            for element in self.svg.iterdescendants():
-                if isinstance(element, (Layer, Group)):
-                    continue
-                if not isinstance(element, (ShapeElement, Image, Use, TextElement)):
-                    continue
-                if sx.is_definition(element):
-                    continue
-                try:
-                    if not element.is_visible():
-                        continue
-                    box = element.bounding_box()
-                except Exception:
-                    continue
-                if (box.right > rect.left and box.left < rect.left + rect.width
-                        and box.bottom > rect.top
-                        and box.top < rect.top + rect.height):
-                    used = True
-                    break
+            right, bottom = left + width, top + height
+            used = any(
+                box[2] > left and box[0] < right
+                and box[3] > top and box[1] < bottom
+                for box in boxes)
             if used:
                 return
             page.getparent().remove(page)

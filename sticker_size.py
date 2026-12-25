@@ -86,6 +86,11 @@ def _art_box(elements, document_path):
 
 
 class StickerSize(inkex.EffectExtension):
+    def has_changed(self, ret):
+        # inkex compares by serialising the whole document twice; this
+        # extension always hands over its document, so skip that
+        return True
+
     def add_arguments(self, pars):
         pars.add_argument("--pages", default="options")
         pars.add_argument("--mode", default="height")

@@ -83,10 +83,13 @@ def selected_drawables(svg):
 
 
 def _inkscape_binary():
-    for name in ("inkscape", "inkscape.exe"):
-        found = shutil.which(name)
-        if found:
-            return found
+    """The Inkscape command lines to try, best first.
+
+    The Inkscape that started the extension comes first, then what PATH
+    offers, then the usual places.  A wrapper that cannot start here (an
+    AppImage without FUSE, for instance) is skipped and the next one is tried
+    before the render falls back to rsvg-convert.
+    """
     candidates = []
     # the Inkscape that started this extension (its parent process)
     try:
@@ -95,12 +98,20 @@ def _inkscape_binary():
             candidates.append(exe)
     except OSError:
         pass
+    for name in ("inkscape", "inkscape.exe"):
+        found = shutil.which(name)
+        if found:
+            candidates.append(found)
     candidates += ["/usr/bin/inkscape", "/usr/local/bin/inkscape",
                    "/snap/bin/inkscape", "/app/bin/inkscape"]
+    seen, found = set(), []
     for candidate in candidates:
+        if candidate in seen:
+            continue
+        seen.add(candidate)
         if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
-            return candidate
-    return None
+            found.append(candidate)
+    return found
 
 
 def _rsvg_binary():
@@ -219,12 +230,18 @@ def _render_copy(svg, sources, document_path, folder=None):
 
 
 def _render_picture(render_path, png_path, page, dpi, inkscape):
-    """Render the page with Inkscape itself when possible, else rsvg-convert."""
+    """Render the page with Inkscape itself when possible, else rsvg-convert.
+
+    ``inkscape`` is the list of command lines to try (or one path); when one
+    cannot run, the next is tried before rsvg-convert is used.
+    """
     pixel_w = max(1, int(round(page[2] / 25.4 * dpi)))
     pixel_h = max(1, int(round(page[3] / 25.4 * dpi)))
     message = ""
-    if inkscape:
-        base = [inkscape, str(render_path), "--export-type=png",
+    if isinstance(inkscape, str):
+        inkscape = [inkscape]
+    for binary in (inkscape or ()):
+        base = [binary, str(render_path), "--export-type=png",
                 f"--export-filename={png_path}", "--export-area-page",
                 f"--export-dpi={dpi}", "--export-background-opacity=0"]
         env = {key: value for key, value in os.environ.items()
@@ -263,7 +280,7 @@ def render_selection(svg, sources, document_path, threshold, dpi=300):
     at ``(x0, y0)``.
     """
     inkscape = _inkscape_binary()
-    if inkscape is None and _rsvg_binary() is None:
+    if not inkscape and _rsvg_binary() is None:
         raise inkex.AbortExtension(
             "Tracing a group of vectors, pictures and text needs Inkscape's "
             "command line program ('inkscape') or 'rsvg-convert' on the PATH"
@@ -404,7 +421,7 @@ def _crop_art(im, island, box):
     crop = im.crop((x0, y0, x1, y1)).convert("RGBA")
     piece = island[y0:y1, x0:x1]
     alpha = np.asarray(crop.getchannel("A"), dtype=np.float32)
-    soft = core.ndimage.gaussian_filter(piece.astype(np.float32), 0.7)
+    soft = core._gaussian(piece.astype(np.float32), 0.7)
     alpha = np.clip(alpha * np.clip(soft, 0.0, 1.0), 0, 255).astype(np.uint8)
     pixels = np.dstack([
         np.asarray(crop)[..., :3].astype(np.uint8),
@@ -475,6 +492,11 @@ def _into(parent):
 
 
 class StickerTrace(inkex.EffectExtension):
+    def has_changed(self, ret):
+        # inkex compares by serialising the whole document twice; this
+        # extension always hands over its document, so skip that
+        return True
+
     def add_arguments(self, pars):
         pars.add_argument("--pages", default="options")
         pars.add_argument("--threshold", type=int, default=128)

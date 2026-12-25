@@ -13,7 +13,13 @@ from __future__ import annotations
 import time
 
 import numpy as np
-from scipy import ndimage
+
+try:
+    from scipy import ndimage
+except ImportError:            # e.g. the Python inside the Inkscape 1.5 AppImage
+    ndimage = None
+
+import sticker_np as snp
 
 
 def rotate_mask(mask, angle_degrees):
@@ -22,9 +28,11 @@ def rotate_mask(mask, angle_degrees):
     if abs(angle) < 1e-9:
         return mask
     # scipy turns the array the other way round than SVG does on a y-down page
-    rotated = ndimage.rotate(mask.astype(np.uint8), -angle, reshape=True,
-                             order=0, mode="constant", cval=0)
-    return rotated.astype(bool)
+    if ndimage is not None:
+        rotated = ndimage.rotate(mask.astype(np.uint8), -angle, reshape=True,
+                                 order=0, mode="constant", cval=0)
+        return rotated.astype(bool)
+    return snp.rotate(mask.astype(bool), -angle, reshape=True).astype(bool)
 
 
 def _grow(mask, cells):
@@ -32,8 +40,10 @@ def _grow(mask, cells):
     if cells <= 0:
         return mask
     padded = np.pad(mask, cells)
-    return ndimage.binary_dilation(padded, structure=np.ones((3, 3), dtype=bool),
-                                   iterations=cells)
+    if ndimage is not None:
+        return ndimage.binary_dilation(
+            padded, structure=np.ones((3, 3), dtype=bool), iterations=cells)
+    return snp.square_dilate(padded, cells)
 
 
 def _mark(occupied, mask, x, y, cells):
