@@ -13,6 +13,7 @@ from PIL import Image, ImageDraw
 
 import sticker_core as core
 import sticker_nest as core_nest
+import sticker_np as snp
 
 
 def make_image(alpha):
@@ -405,3 +406,67 @@ class TraceTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+class NumpyFallbackTests(unittest.TestCase):
+    """The NumPy stand-ins for scipy.ndimage (used when scipy is missing)."""
+
+    def setUp(self):
+        self.rng = np.random.default_rng(7)
+
+    def test_label_matches_scipy_when_available(self):
+        mask = self.rng.random((30, 40)) > 0.55
+        labels, count = snp.label(mask)
+        self.assertEqual(len(np.unique(labels)) - 1, count)
+        try:
+            from scipy import ndimage
+        except ImportError:
+            return
+        expected, expected_count = ndimage.label(mask)
+        self.assertEqual(count, expected_count)
+        self.assertTrue(np.array_equal(labels, expected))
+
+    def test_fill_holes_closes_an_enclosed_ring(self):
+        mask = np.zeros((9, 9), dtype=bool)
+        mask[1, 1:8] = mask[7, 1:8] = True
+        mask[1:8, 1] = mask[1:8, 7] = True
+        filled = snp.binary_fill_holes(mask)
+        self.assertTrue(filled[1:8, 1:8].all())
+        self.assertTrue(filled[4, 4])
+        self.assertFalse(filled[0, 0])
+
+    def test_rotate_keeps_every_pixel(self):
+        mask = np.zeros((5, 7), dtype=bool)
+        mask[1:4, 2:5] = True
+        for angle in (0, 15, -15, 30, 90, 180):
+            rotated = snp.rotate(mask, angle, reshape=True)
+            self.assertTrue(rotated.any(), angle)
+
+    def test_rotate_matches_scipy_when_available(self):
+        mask = self.rng.random((20, 26)) > 0.5
+        try:
+            from scipy import ndimage
+        except ImportError:
+            return
+        for angle in (15, -30, 45, 90):
+            expected = ndimage.rotate(mask.astype(np.uint8), angle, reshape=True,
+                                      order=0, mode="constant", cval=0)
+            got = snp.rotate(mask, angle, reshape=True)
+            self.assertTrue(np.array_equal(expected.astype(bool), got), angle)
+
+    def test_disk_dilate_and_square_dilate_grow(self):
+        mask = np.zeros((11, 11), dtype=bool)
+        mask[5, 5] = True
+        disk = snp.disk_dilate(mask, 2.0)
+        self.assertTrue(disk[5, 3] and disk[3, 5])
+        self.assertFalse(disk[5, 2])
+        square = snp.square_dilate(mask, 1)
+        self.assertEqual(int(square.sum()), 9)
+
+    def test_gaussian_filter_smooths_a_step(self):
+        array = np.zeros((21, 21), dtype=float)
+        array[:, 11:] = 1.0
+        blurred = snp.gaussian_filter(array, 1.0)
+        self.assertGreater(blurred[10, 10], 0.0)
+        self.assertLess(blurred[10, 10], 1.0)
+        self.assertAlmostEqual(blurred[10, 0], array[10, 0], places=3)

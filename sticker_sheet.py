@@ -752,11 +752,20 @@ class StickerSheet(inkex.EffectExtension):
         nest = bool(self.options.nest)
         mask_boxes = None
         if nest:
-            cell_size = 0.5 * mm
+            # A coarser grid is several times faster and packs just as well
+            # once there are many stickers to place; with a few stickers the
+            # finer grid costs little.
+            cell_size = (1.0 if total >= 8 else 0.5) * mm
             kind_masks = [silhouette_mask(elements, unit_box, cell_size,
                                           document_path)
                           for elements, unit_box in units]
-            angles = list(NEST_ANGLES)
+            if rotate:
+                angles = list(NEST_ANGLES)
+            else:
+                angles = sorted({
+                    (tilt) % 360.0
+                    for tilt in (0.0, 15.0, -15.0, 30.0, -30.0, 45.0, -45.0)
+                })
             mask_boxes = []
             for (elements, unit_box), mask in zip(units, kind_masks):
                 ys, xs = np.nonzero(mask)
